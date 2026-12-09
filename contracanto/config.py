@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Sequence
 
 from . import pricing
@@ -89,6 +90,31 @@ def _command(name: str, allow_empty: bool = False) -> list[str] | None:
     return value
 
 
+ENV_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+
+
+def _strings(name: str, valid: re.Pattern[str] | None = None, what: str = 'strings') -> tuple[str, ...]:
+    """Lista JSON de strings não vazias, sem repetição; sem valor, a lista vazia.
+
+    Com `valid`, cada item precisa casar inteiro com o padrão. A mensagem de erro cita o
+    item recusado, que é um nome e nunca o valor de outra variável.
+    """
+    raw = os.environ.get(ENV_PREFIX + name)
+    if raw is None or not raw.strip():
+        return ()
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        value = None
+    if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
+        raise ConfigError(f'{ENV_PREFIX}{name} deve ser uma lista JSON de {what}, recebido {raw!r}')
+    if valid is not None:
+        for item in value:
+            if not valid.fullmatch(item):
+                raise ConfigError(f'{ENV_PREFIX}{name} tem um item inválido: {item!r}')
+    return tuple(dict.fromkeys(value))
+
+
 # Segundos.
 # Limite de um comando chamado sem tempo próprio; todos os do pacote informam o seu.
 COMMAND_TIMEOUT = 1800
@@ -145,6 +171,11 @@ WORKTREES_DIR = _text('WORKTREES_DIR', '')
 TEST_COMMAND = _command('TEST_COMMAND')
 SETUP_COMMAND = _command('SETUP_COMMAND', allow_empty=True)
 
+# Variáveis que nunca chegam ao executor (agy ou Codex) nem ao revisor, como a chave de uma API
+# que só o comando de testes usa. O comando de testes, o de preparação e o worker continuam
+# recebendo o ambiente completo. O filtro não substitui o sandbox do executor.
+SECRET_ENV = _strings('SECRET_ENV', ENV_NAME, 'nomes de variáveis de ambiente')
+
 # Preço por modelo para estimar o custo das chamadas (veja pricing.py); vazio deixa só os tokens.
 PRICES = pricing.load(os.environ.get(ENV_PREFIX + 'PRICES_JSON'), ENV_PREFIX + 'PRICES_JSON')
 # Como cada papel é cobrado: `api` cobra por token; `plan` sai do limite de uma assinatura, e o
@@ -176,6 +207,7 @@ TUNABLE = (
     'WORKTREES_DIR',
     'TEST_COMMAND',
     'SETUP_COMMAND',
+    'SECRET_ENV',
     'PRICES_JSON',
     'EXECUTOR_BILLING',
     'REVIEWER_BILLING',
