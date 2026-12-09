@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -545,7 +546,8 @@ def integrate_task(
     except Exception as error:
         log.info('%s: integração falhou: %s', task_id, _summary(error))
         run.mark(task_id, 'failed')
-        run.update_details(task_id, error=str(error), review=feedback, failure=_failure(error, 'integration'))
+        phase: state.Phase = 'playtest' if failure_category(error).startswith('playtest_') else 'integration'
+        run.update_details(task_id, error=str(error), review=feedback, failure=_failure(error, phase))
         if isinstance(error, RecoveryRequired):
             run.require_recovery()
             return
@@ -698,6 +700,8 @@ def integrate(
             output = (integrated.stdout + '\n' + integrated.stderr).strip()[-config.ERROR_TAIL :]
             message = f'Testes de integração falharam (código {integrated.returncode}):\n{output}'
             raise tag(RuntimeError(message + ('\n' + hint if hint else '')), 'integration_tests')
+        if playtest_enabled(task):
+            run_playtest(ctx, task, integrated_head)
     except RecoveryRequired:
         raise
     except (Exception, KeyboardInterrupt) as integration_error:
@@ -711,6 +715,39 @@ def integrate(
     target.head = integrated_head
     if not ctx.keep_worktrees:
         _discard_worktree(ctx, artifact)
+
+
+def playtest_enabled(task: Task) -> bool:
+    """Se a tarefa passa pelo playtest: a fase precisa estar ligada e a tarefa trazer passos."""
+    return bool(config.PLAYTEST_MCP_CONFIG and task.get('playtest'))
+
+
+def _settle(ctx: RunContext) -> None:
+    """Espera o `rojo serve` levar o commit ao Studio, atendendo a um pedido de parada."""
+    deadline = time.monotonic() + config.PLAYTEST_SETTLE_SECONDS
+    while (remaining := deadline - time.monotonic()) > 0:
+        ctx.stop.check()
+        time.sleep(min(config.STOP_POLL_INTERVAL, remaining))
+    ctx.stop.check()
+
+
+def run_playtest(ctx: RunContext, task: Task, commit: str) -> None:
+    """Joga os passos da tarefa no Studio com o commit integrado; uma reprovação propaga o erro.
+
+    Roda dentro da integração, que é serial, e antes de a tarefa ser aprovada: quem chama
+    reverte o commit quando o playtest reprova ou falha.
+    """
+    task_id = task['id']
+    try:
+        with ctx.state.phase(task_id, 'playtest'):
+            _settle(ctx)
+            verdict = agents.playtest(task, commit, ctx.stop)
+    except Exception as error:
+        if failure_category(error).startswith('playtest_'):
+            ctx.state.update_details(task_id, playtest=str(error))
+        raise
+    log.info('%s: playtest aprovado', task_id)
+    ctx.state.update_details(task_id, playtest=verdict)
 
 
 def _discard_worktree(ctx: RunContext, artifact: Artifact) -> None:

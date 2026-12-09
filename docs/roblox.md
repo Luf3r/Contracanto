@@ -123,4 +123,23 @@ O guia de publicação de places mostra a mesma chamada com `"published": true`.
 
 ## Playtest no Studio
 
-O revisor não joga. Para conferir jogando, o arquiteto acompanha a execução com o Studio aberto e o `rojo serve` ligado na raiz do repositório, que recebe cada commit integrado. O Contracanto nunca publica a place para jogadores.
+O revisor não joga. A fase opcional de playtest joga as tarefas que pedem isso, depois dos testes de integração, no Studio da máquina do operador. Os executores continuam sem MCP.
+
+1. Abra no Studio só a place de desenvolvimento, com o plugin do MCP do Studio ativo, e deixe o `rojo serve` ligado na raiz do repositório. O playtest age sobre o Studio conectado ao MCP.
+2. Grave um JSON de configuração MCP só com o servidor do Studio, por exemplo `studio.json` fora do repositório, e aponte `CONTRACANTO_PLAYTEST_MCP_CONFIG` para ele.
+3. Confira à mão que o `claude -p` sem interface conversa com o Studio e anote o prefixo real das ferramentas:
+
+   ```powershell
+   claude -p --mcp-config studio.json --strict-mcp-config --allowedTools "mcp__Roblox_Studio__get_studio_state" "Qual é o estado do Studio?"
+   ```
+
+   Se o prefixo não for `mcp__Roblox_Studio__`, defina `CONTRACANTO_PLAYTEST_TOOLS` com os nomes certos.
+4. No plano, ponha em `playtest` só os passos que jogar prova, curtos e observáveis:
+
+   ```json
+   "playtest": ["andar até o baú, apertar E e ver as moedas subirem", "o console não mostra erros"]
+   ```
+
+Depois que os testes de integração passam, o worker espera `CONTRACANTO_PLAYTEST_SETTLE_SECONDS` para o Rojo sincronizar o commit e chama o playtester (`claude -p`) com `--strict-mcp-config`, só o servidor do arquivo e só as ferramentas de `CONTRACANTO_PLAYTEST_TOOLS`. O guia do playtester proíbe editar, salvar e publicar e manda reprovar com erro no console. Uma reprovação reverte o commit da tarefa (`playtest_rejected`), e a próxima tarefa integra sem ela. Como a integração é serial, o playtest também é. O parecer fica em `details.<id>.playtest`, e `--watch`, `wait_for_run` e `timings.<id>.current_phase` mostram a fase `playtest` enquanto ela roda.
+
+Uma espera fixa não garante que o Studio recebeu o commit. Para ter certeza, o jogo pode expor o hash do build num ModuleScript, e um passo de `playtest` confere esse valor antes de jogar. O Contracanto nunca publica a place para jogadores.

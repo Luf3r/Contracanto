@@ -237,5 +237,31 @@ class ModelsAndCostTests(unittest.TestCase):
         self.assertIn('custo: API US$ 0.2500 · assinatura (equivalente) US$ 0.5000', line)
 
 
+class PlaytestPhaseWatchTests(unittest.TestCase):
+    def test_nested_playtest_shows_and_then_returns_to_integration(self):
+        log = '12:00:00 A: início de integration\n12:00:05 A: início de playtest\n'
+        self.assertEqual(watch.current_phases(log), {'A': 'playtest'})
+        self.assertEqual(watch.PHASE_NAMES['playtest'], 'playtest')
+        log += '12:01:00 A: fim de playtest após 55.0s\n'
+        self.assertEqual(watch.current_phases(log), {'A': 'integration'})
+        log += '12:01:01 A: fim de integration após 61.0s\n'
+        self.assertEqual(watch.current_phases(log), {})
+
+    def test_wait_summary_carries_the_current_phase(self):
+        timings = {'A': {'phases': {}, 'current_phase': 'playtest'}, 'B': {'phases': {}}}
+        summary = maintenance.summarize(report(timings=timings))
+        self.assertEqual(summary['current_phases'], {'A': 'playtest'})
+
+    def test_inner_phase_time_is_not_counted_twice(self):
+        with support.temp_dir() as directory:
+            run = st.RunState(directory / 'status.json', 'a' * 64)
+            with patch.object(run, 'save'), patch.object(st.time, 'monotonic', side_effect=[0.0, 10.0, 40.0, 50.0]):
+                with run.phase('A', 'integration'), run.phase('A', 'playtest'):
+                    self.assertEqual(run.timings['A']['current_phase'], 'playtest')
+            phases = run.timings['A']['phases']
+            self.assertEqual((phases['playtest']['seconds'], phases['integration']['seconds']), (30.0, 20.0))
+            self.assertNotIn('current_phase', run.timings['A'])
+
+
 if __name__ == '__main__':
     unittest.main()

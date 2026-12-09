@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import support
 
-from contracanto import agents, errors, gitops, runner
+from contracanto import agents, config, errors, gitops, maintenance, runner
 from contracanto import process as proc
 from contracanto import state as st
 
@@ -423,3 +423,99 @@ class IntegrationGateTests(support.RepositoryTestCase):
                 runner.execute(inner, {'tasks': [task]}, 1, 0, [sys.executable, '-c', 'pass'])
             agent.assert_not_called()
             self.assertFalse(inner.lock.exists())
+
+
+class PlaytestPhaseTests(support.RepositoryTestCase):
+    """Fase de playtest depois dos testes de integração."""
+
+    def run_plan(self, playtest, enabled=True, steps=('abrir o baú',)):
+        """Executa A (com playtest) e B em sequência; devolve o que o teste confere."""
+        with self.repository() as (root, store, base, task, git):
+            first = dict(task, files=['a.txt'])
+            if steps:
+                first['playtest'] = list(steps)
+            second = dict(task, id='B', files=['b.txt'])
+            # Fora da árvore rastreada: o registro de execuções é ignorado pelo Git.
+            studio = store / 'studio.json'
+            studio.write_text('{"mcpServers": {}}')
+
+            def agent(prompt, wt, stop=None):
+                (wt / ('a.txt' if 'wt-A' in str(wt) else 'b.txt')).write_text('x')
+                return 'done'
+
+            with (
+                patch.object(config, 'PLAYTEST_MCP_CONFIG', str(studio) if enabled else ''),
+                patch.object(config, 'PLAYTEST_SETTLE_SECONDS', 0.0),
+                patch.object(agents, 'run_agy', side_effect=agent),
+                patch.object(agents, 'playtest', side_effect=playtest) as called,
+            ):
+                states = runner.execute(self.ws, {'tasks': [first, second]}, 1, 0, [sys.executable, '-c', 'pass'])
+            status = support.read_status(self.ws)
+            resumable = None
+            if not status['recovery_required'] and set(states.values()) != {'approved'}:
+                resumable = [item['id'] for item in maintenance.resume_plan(self.ws)['tasks']]
+            return dict(
+                states=states,
+                calls=called.call_count,
+                files={name for name in ('a.txt', 'b.txt') if (root / name).exists()},
+                status=status,
+                resumable=resumable,
+            )
+
+    def test_rejection_reverts_the_task_and_the_next_one_integrates_without_it(self):
+        def playtest(task, commit, stop=None):
+            raise errors.tag(RuntimeError('Playtest reprovado:\nREJECTED\n- moedas não subiram'), 'playtest_rejected')
+
+        result = self.run_plan(playtest)
+        self.assertEqual(result['states'], {'A': 'failed', 'B': 'approved'})
+        self.assertEqual(result['calls'], 1)
+        self.assertEqual(result['files'], {'b.txt'})
+        detail = result['status']['details']['A']
+        self.assertEqual(detail['failure'], {'category': 'playtest_rejected', 'phase': 'playtest'})
+        self.assertIn('moedas não subiram', detail['playtest'])
+        self.assertIn('revert_commit', detail)
+        self.assertFalse(result['status']['recovery_required'])
+        # A retomada refaz só a tarefa revertida pelo playtest.
+        self.assertEqual(result['resumable'], ['A'])
+
+    def test_approval_records_the_verdict_and_shows_the_phase_while_running(self):
+        seen = []
+
+        def playtest(task, commit, stop=None):
+            status = support.read_status(self.ws)
+            seen.append((status['timings']['A'].get('current_phase'), commit))
+            return 'APPROVED\nbaú abriu'
+
+        result = self.run_plan(playtest)
+        self.assertEqual(result['states'], {'A': 'approved', 'B': 'approved'})
+        detail = result['status']['details']['A']
+        self.assertEqual(seen, [('playtest', detail['integrated_commit'])])
+        self.assertIn('baú abriu', detail['playtest'])
+        timing = result['status']['timings']['A']
+        self.assertNotIn('current_phase', timing)
+        self.assertIn('playtest', timing['phases'])
+
+    def test_disabled_phase_or_task_without_steps_never_plays(self):
+        for options in (dict(enabled=False), dict(steps=())):
+            with self.subTest(options=options):
+                result = self.run_plan(lambda *args: 'APPROVED', **options)
+                self.assertEqual(result['states'], {'A': 'approved', 'B': 'approved'})
+                self.assertEqual(result['calls'], 0)
+
+    def test_uncertain_end_of_the_playtest_requires_recovery(self):
+        def playtest(task, commit, stop=None):
+            raise errors.RecoveryRequired('Encerramento dos subprocessos não confirmado')
+
+        result = self.run_plan(playtest)
+        self.assertEqual(result['states'], {'A': 'failed', 'B': 'blocked'})
+        self.assertTrue(result['status']['recovery_required'])
+        self.assertEqual(result['files'], {'a.txt'})
+
+    def test_unreadable_answer_reverts_as_playtest_error(self):
+        def playtest(task, commit, stop=None):
+            raise errors.tag(RuntimeError('Resposta do playtester sem veredito'), 'playtest_error')
+
+        result = self.run_plan(playtest)
+        self.assertEqual(result['states'], {'A': 'failed', 'B': 'approved'})
+        self.assertEqual(result['status']['details']['A']['failure']['category'], 'playtest_error')
+        self.assertEqual(result['files'], {'b.txt'})

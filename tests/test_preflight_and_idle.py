@@ -146,6 +146,10 @@ class RequiredEnvironmentTests(unittest.TestCase):
         ):
             runner.check_required()
 
+    def test_missing_playtest_config_is_refused(self):
+        with patch.object(config, 'PLAYTEST_MCP_CONFIG', 'nao-existe/studio.json'):
+            self.refused(lambda: server.submit_plan(self.PLAN, test_command_json=self.TEST), 'PLAYTEST_MCP_CONFIG')
+
     def test_refusal_is_tooling(self):
         with patch.object(config, 'REQUIRED_ENV', ('CONTRACANTO_FALTA',)), self.assertRaises(RuntimeError) as caught:
             runner.preflight(support.Path('.'), [sys.executable], None)
