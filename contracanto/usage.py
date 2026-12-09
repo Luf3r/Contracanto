@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-Role = Literal['executor', 'reviewer']
+Role = Literal['executor', 'reviewer', 'playtester']
 FIELDS = ('input', 'cached_input', 'cache_write', 'output', 'reasoning', 'calls')
 
 

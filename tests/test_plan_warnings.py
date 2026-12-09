@@ -109,5 +109,28 @@ class CliWarningTests(support.RepositoryTestCase):
         execute.assert_called_once()
 
 
+class PlaytestFieldTests(unittest.TestCase):
+    """Campo opcional `playtest`: lista não vazia de passos, recusada na submissão quando inválida."""
+
+    def test_valid_steps_and_absent_field_pass(self):
+        plan.validate(single())
+        with_steps = single()
+        with_steps['tasks'][0]['playtest'] = ['andar até o baú, apertar E e ver as moedas subirem']
+        plan.validate(with_steps)
+
+    def test_invalid_steps_are_refused_on_submission(self):
+        for value in ([], 'andar até o baú', ['ok', 3], ['  ']):
+            with self.subTest(value=value):
+                candidate = single()
+                candidate['tasks'][0]['playtest'] = value
+                with self.assertRaisesRegex(ValueError, 'playtest'):
+                    plan.validate(candidate)
+                with support.temp_workspace(server) as ws:
+                    result = server.submit_plan(json.dumps(candidate), test_command_json='["pytest"]')
+                    self.assertTrue(result.startswith('Erro: '), result)
+                    self.assertIn('playtest', result)
+                    self.assertFalse(ws.lock.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -96,6 +96,8 @@ Em `details.<id>`:
   - `reviewer_error`: o revisor terminou com erro ou com resposta que não se entende;
   - `integration_conflict`: conflito ao aplicar o commit na branch de destino;
   - `integration_tests`: os testes falharam depois de integrar, e a integração foi revertida;
+  - `playtest_rejected`: o playtester jogou os passos de `playtest` e reprovou, e a integração foi revertida;
+  - `playtest_error`: o playtester terminou com erro ou com resposta que não se entende, e a integração foi revertida;
   - `recovery`: Git ou processos em estado incerto, com recuperação manual exigida;
   - `cancelled`: encerramento pedido pelo operador;
   - `other`: qualquer outra falha.

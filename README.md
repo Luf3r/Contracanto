@@ -141,6 +141,12 @@ Os ajustes abaixo são feitos por variáveis de ambiente. No MCP, defina-as em `
 | `CONTRACANTO_BINARY_ALLOW` | `[]` | Lista JSON de padrões `fnmatch`, como `["assets/*.png"]`, de binários aceitos mesmo com `CONTRACANTO_BLOCK_BINARIES=1`. O `*` atravessa pastas e as maiúsculas contam |
 | `CONTRACANTO_REQUIRED_ENV` | `[]` | Lista JSON de nomes de variáveis de ambiente que precisam existir, não vazias, no ambiente do worker, como `["ROBLOX_API_KEY"]`. Sem alguma delas, `submit_plan`, `resume_run` e a CLI recusam antes de reservar a execução, com `Erro:` e o nome que falta, nunca o valor |
 | `CONTRACANTO_REQUIRED_TOOLS` | `[]` | Lista JSON de executáveis que precisam resolver no PATH do worker, como `["rojo"]`; a recusa é igual à de `CONTRACANTO_REQUIRED_ENV` |
+| `CONTRACANTO_PLAYTEST_MCP_CONFIG` | sem valor | Caminho de um JSON de configuração MCP só com o servidor do Roblox Studio. Liga a fase de playtest depois dos testes de integração, para as tarefas com `playtest`; sem valor, a fase não existe |
+| `CONTRACANTO_PLAYTEST_TOOLS` | ferramentas de jogo do Studio | Lista JSON das ferramentas MCP que o playtester pode chamar (`--allowedTools`). O padrão usa o prefixo `mcp__Roblox_Studio__` e só as ferramentas de jogar e observar: `get_studio_state`, `start_stop_play`, `character_navigation`, `user_keyboard_input`, `user_mouse_input`, `get_console_output` e `screen_capture`. Confira o prefixo real com o `claude -p` antes de usar |
+| `CONTRACANTO_PLAYTEST_MODEL` | `sonnet` | Modelo do playtester (`claude -p`) |
+| `CONTRACANTO_PLAYTEST_TIMEOUT` | 900 | Segundos para cada chamada ao playtester |
+| `CONTRACANTO_PLAYTEST_MAX_TURNS` | 30 | `--max-turns` do playtester (1 a 200) |
+| `CONTRACANTO_PLAYTEST_SETTLE_SECONDS` | 5 | Segundos de espera depois de integrar, antes do playtest, para o `rojo serve` levar o commit ao Studio; `0` não espera |
 | `CONTRACANTO_SECRET_ENV` | `[]` | Lista JSON de nomes de variáveis de ambiente, como `["ROBLOX_API_KEY"]`, que saem do ambiente do executor (`agy` ou Codex), da consulta `agy models` e do revisor. O comando de testes, o de preparação e o worker continuam recebendo todas. Um nome inválido impede o servidor de iniciar. O filtro não substitui o sandbox do executor: um segredo gravado em arquivo dentro do repositório ou do perfil do usuário continua ao alcance dele |
 
 Sem as duas últimas variáveis, quem chama `submit_plan` escolhe os comandos, e no uso pelo MCP quem chama é o modelo. Para que só o operador decida o que roda com as permissões dele, defina as duas em `"env"` do servidor, por exemplo `"CONTRACANTO_TEST_COMMAND": "[\"py\",\"-m\",\"pytest\"]"` e `"CONTRACANTO_SETUP_COMMAND": "[]"`. A comparação é exata, argumento por argumento, e a recusa informa o comando esperado. A conferência vale também para a CLI executada com essas variáveis no ambiente.
@@ -184,6 +190,7 @@ O plano é um objeto JSON com `tasks` (1 a 100 tarefas). `goal` é contexto desc
 | `deps` | Lista de IDs existentes, com a grafia exata declarada em `id`; pode ser vazia; sem autorreferência ou ciclos |
 | `files` | Lista não vazia de arquivos ou diretórios relativos, usando `/` |
 | `acceptance` | Lista não vazia de strings com critérios verificáveis |
+| `playtest` | Opcional. Lista não vazia de passos verificáveis jogando, como "andar até o baú, apertar E e ver as moedas subirem". Só vale com `CONTRACANTO_PLAYTEST_MCP_CONFIG` definido; veja [docs/roblox.md](docs/roblox.md#playtest-no-studio) |
 
 Diretórios autorizam seus descendentes. Caminhos absolutos, `..`, `.`, `\\`, componentes vazios, `.git` e `.agent-runs` são rejeitados. A comparação de ownership é textual; use a grafia exata e consistente dos caminhos, inclusive maiúsculas/minúsculas. A verificação de escopo é posterior à execução e não é uma sandbox.
 
@@ -282,6 +289,7 @@ Instalado, o pacote oferece os comandos `contracanto` e `contracanto-mcp`. `exam
 | `gitops.py` | Consultas e verificações Git: limpeza, escopo, branch e HEAD |
 | `agents.py` | Chamadas ao executor, `agy` ou `codex` (implementação e correção), e ao `claude` (revisão) |
 | `architect.md` | Guia do arquiteto, entregue pelas instruções do servidor e pela ferramenta `planning_guide` |
+| `playtester.md` | Guia do playtester, colocado em todo pedido de playtest: jogar só os passos pedidos, nunca editar, salvar ou publicar, e reprovar com erro no console |
 | `executor.md` | Guia do executor, colocado em todo pedido de implementação e de correção: escopo, o que fazer quando o plano não fecha, o que não fazer para os testes passarem, verificação e formato do relatório |
 | `runner.py` | Ciclo da execução: lotes, revisão, integração e rollback |
 | `maintenance.py` | Consulta de status, destravamento da reserva, retomada e poda de execuções |

@@ -426,12 +426,15 @@ def configured_agents() -> dict[str, dict[str, str | None]]:
             'effort': (config.AGENT_EFFORT or None) if codex else None,
         },
         'reviewer': {'cli': 'claude', 'model': config.REVIEW_MODEL},
+        **({'playtester': {'cli': 'claude', 'model': config.PLAYTEST_MODEL}} if config.PLAYTEST_MCP_CONFIG else {}),
     }
 
 
 BILLING: dict[str, Callable[[], str]] = {
     'executor': lambda: config.EXECUTOR_BILLING,
     'reviewer': lambda: config.REVIEWER_BILLING,
+    # O playtester é outra chamada ao `claude -p`, cobrada como o revisor.
+    'playtester': lambda: config.REVIEWER_BILLING,
 }
 
 

@@ -103,6 +103,9 @@ def preflight(root: Path, tests: Sequence[str], setup: Sequence[str] | None) -> 
         message = f'Não encontrado no PATH: {", ".join(missing)}. Instale, autentique e reinicie o servidor MCP'
         raise tag(RuntimeError(message), 'tooling')
     check_required()
+    if config.PLAYTEST_MCP_CONFIG and not Path(config.PLAYTEST_MCP_CONFIG).expanduser().is_file():
+        message = f'Configuração MCP do playtest não encontrada ({config.ENV_PREFIX}PLAYTEST_MCP_CONFIG)'
+        raise tag(RuntimeError(message), 'tooling')
     resolved_tests = resolve_command(tests, root, 'Comando de testes')
     resolved_setup = resolve_command(setup, root, 'Comando de preparação') if setup else None
     agents.check_model()
