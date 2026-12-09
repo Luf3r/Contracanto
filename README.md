@@ -145,6 +145,12 @@ Os testes usam `unittest`, incluído no Python, e Git local. Não chamam os CLIs
 .\.venv\Scripts\python.exe scripts/run_tests.py
 ```
 
+Para a verificação completa da CI (`ruff check`, `ruff format --check`, `mypy` e a suíte) em um comando só, que para no primeiro passo que falhar:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/check.py
+```
+
 `-j N` limita os processos, `-v` mostra cada teste com o tempo gasto e um texto qualquer seleciona os testes cujo identificador o contém (por exemplo `scripts/run_tests.py test_scope_gates`). Um teste que passa de `--timeout` segundos (padrão 300) é encerrado com seus subprocessos e aparece como falha, com o nome dele. `python -m unittest discover -s tests -v` continua funcionando, de forma serial.
 
 Há regressões de parsing da CLI, IDs que diferem apenas por maiúsculas/minúsculas, escopo com Unicode/espaços/renomeações, prompts grandes por stdin, estado terminal, reserva de execução e rollback. Há testes com Git e subprocessos reais para encerramento de descendentes por timeout, execução paralela, dependências e rejeição seguida de correção e integração. Os modelos são simulados; os testes de recuperação também injetam falhas operacionais, incluindo erros de leitura do Git após os testes de integração. A CI executa a suíte e `pip check`. No Windows, os testes cobrem também encerramento após a saída do processo pai, indisponibilidade de `taskkill`, falha de associação ao Job Object e isolamento entre comandos paralelos.
