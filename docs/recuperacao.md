@@ -38,8 +38,8 @@ Além de `state`, `run_id`, `statuses`, `details`, `recovery_required` e `error`
 - `started_at`, `updated_at` e `finished_at`: horários em ISO 8601, UTC; `finished_at` é `null` até o estado final.
 - `duration_seconds`: duração da execução até a última gravação ou até o estado final.
 - `target`: a `branch` de destino (ref completa) e o commit `base` sobre o qual a execução começou; ausente quando a preparação falha antes disso. `branch_removed: true` indica que a branch de integração terminou vazia e foi apagada.
-- `timings.<id>`: `started_at` e `finished_at` da tarefa e, em `phases`, os segundos acumulados e o número de vezes de cada fase (`implementation`, `review`, `repair`, `integration`). Uma tarefa bloqueada antes de começar não tem `started_at`. Quando o CLI chamado na fase informa tokens, a fase também traz `tokens`, descrito abaixo.
-- `usage`: os tokens somados da execução por papel, em `executor` (implementação e correções) e `reviewer` (revisões). Além dos campos de tokens, cada papel traz `billing` (`api` ou `plan`), `models` (os modelos que responderam) e os campos de custo descritos em [Custo](#custo). O campo só aparece depois da primeira chamada medida.
+- `timings.<id>`: `started_at` e `finished_at` da tarefa e, em `phases`, os segundos acumulados e o número de vezes de cada fase (`implementation`, `review`, `repair`, `integration`, `playtest`). Enquanto uma fase roda, `current_phase` diz qual é; o playtest roda dentro da integração, e o tempo dele não entra no da integração. Uma tarefa bloqueada antes de começar não tem `started_at`. Quando o CLI chamado na fase informa tokens, a fase também traz `tokens`, descrito abaixo.
+- `usage`: os tokens somados da execução por papel, em `executor` (implementação e correções), `reviewer` (revisões) e, com o playtest ligado, `playtester`, cobrado como o revisor (`CONTRACANTO_REVIEWER_BILLING`). Além dos campos de tokens, cada papel traz `billing` (`api` ou `plan`), `models` (os modelos que responderam) e os campos de custo descritos em [Custo](#custo). O campo só aparece depois da primeira chamada medida.
 - `cost`: o custo estimado da execução, com `api_usd` (papéis cobrados por token), `plan_equivalent_usd` (papéis que saem do limite de uma assinatura, só como referência) e `unpriced_calls` (chamadas sem preço, que esses totais não incluem). Aparece junto com `usage`. `usage` e `cost` são gravados assim que cada chamada medida termina, não só no fim da tarefa ou do lote: durante a execução eles mostram o custo parcial até a última chamada concluída. Uma chamada em andamento só entra quando termina.
 - `agents`: o CLI e o modelo de cada papel, como o worker foi configurado: `executor` com `cli` (`agy` ou `codex`), `model` (`CONTRACANTO_AGENT_MODEL`, ou `null` para o padrão do CLI) e `effort` (`CONTRACANTO_AGENT_EFFORT` com o Codex; `null` no agy ou sem esforço fixado), e `reviewer` com `cli` (`claude`) e `model` (`CONTRACANTO_REVIEW_MODEL`). Os modelos que de fato responderam ficam em `usage.<papel>.models`.
 - `waste`: o que foi gasto nas tarefas que falharam ou foram canceladas, com `tasks` (quantas), `seconds` (soma das fases), `tokens` (no formato abaixo, quando medidos), `cost_usd` (quando há tokens medidos) e `by_category` (quantas falhas de cada categoria). Só aparece quando alguma tarefa falhou ou foi cancelada. Tarefas bloqueadas não entram, porque não chegaram a rodar, nem as correções de uma tarefa que acabou aprovada.
@@ -82,7 +82,7 @@ Em `details.<id>`:
 - `integrated_commit` é gravado assim que o worker identifica o commit aplicado, antes dos testes.
 - `revert_commit` identifica o commit que restaurou a árvore, quando a integração exigiu um revert.
 - `error` resume a falha e `review` guarda o último parecer.
-- `failure` traz a `category` da falha e a `phase` em que ela ocorreu (`implementation`, `review`, `repair` ou `integration`), para separar defeito da ferramenta de tarefa mal dimensionada. Categorias:
+- `failure` traz a `category` da falha e a `phase` em que ela ocorreu (`implementation`, `review`, `repair`, `integration` ou `playtest`), para separar defeito da ferramenta de tarefa mal dimensionada. Categorias:
   - `tooling`: executável ausente, preparação do worktree ou da raiz, Git ou sistema de arquivos;
   - `executor_error`: o executor terminou com erro, ou com saída que não se entende, depois das novas tentativas;
   - `executor_noop`: o executor terminou sem alterar arquivos;
@@ -102,6 +102,7 @@ Em `details.<id>`:
   - `cancelled`: encerramento pedido pelo operador;
   - `other`: qualquer outra falha.
 - `reviews` lista cada parecer, com `attempt`, `approved`, `at` e `feedback`, gravado assim que o revisor responde, antes da correção; o motivo de uma rejeição também vai para o `run.log` e aparece no `--watch` enquanto a tarefa não termina.
+- `playtest` guarda o parecer do playtester, aprovado ou não, quando a tarefa passou pela fase de playtest.
 - `warning` avisa quando a saída do teste de integração cita caminhos em `.agent-runs/`.
 - `worktree_removed` ou `cleanup_error` registram a limpeza do worktree de uma tarefa aprovada.
 
@@ -248,6 +249,8 @@ Para liberar um único worktree, use `git worktree remove "CAMINHO_EXATO"`. O Gi
 | `ficou …s sem progresso` | O executor travou ou só leu arquivos; aumente `CONTRACANTO_AGENT_IDLE_TIMEOUT` se a tarefa exige uma leitura longa antes de escrever |
 | `Comando de testes não encontrado` ou `Comando de preparação não encontrado` | O nome do executável e o PATH do worker |
 | `Variável de ambiente ausente ou vazia, exigida em CONTRACANTO_REQUIRED_ENV` | Defina a variável citada no `"env"` do servidor MCP (ou no terminal da CLI) e reinicie o servidor; o erro nunca mostra valores |
+| `Configuração MCP do playtest não encontrada` | O caminho em `CONTRACANTO_PLAYTEST_MCP_CONFIG`; prefira um caminho absoluto |
+| `playtest_error` numa tarefa | O Studio estava fechado, em outra place ou sem o MCP ativo. Abra só a place de desenvolvimento, com o `rojo serve` ligado na raiz, e retome |
 | `Executável não encontrado no PATH, exigido em CONTRACANTO_REQUIRED_TOOLS` | Instale o executável citado, como o `rojo`, no PATH do processo MCP e reinicie o app |
 | Nenhum estado gerado | O log do MCP; falhas antes do primeiro estado aparecem ali |
 

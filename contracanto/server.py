@@ -354,7 +354,8 @@ async def wait_for_run(timeout_seconds: int = 120) -> str:
     Retorna assim que a execução chega a um estado final, o worker morre ou não há execução
     reservada; caso contrário, depois de timeout_seconds (1 a 600), com timed_out true. Nesse
     caso chame de novo. Mantenha timeout_seconds abaixo do tempo limite de ferramentas do cliente.
-    O resumo traz run_id, state, statuses, target (branch de destino e commit de partida),
+    O resumo traz run_id, state, statuses, current_phases (a fase em andamento de cada tarefa,
+    como implementation, review, integration ou playtest), target (branch de destino e commit de partida),
     task_errors, task_failures (a categoria da falha de cada tarefa), waste (tempo, tokens e
     categorias das tarefas que falharam ou foram canceladas), cost (custo estimado por tipo de
     cobrança), recovery_required, error,

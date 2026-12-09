@@ -35,6 +35,7 @@ PHASE_NAMES = {
     'review': 'revisão',
     'repair': 'correção',
     'integration': 'integração',
+    'playtest': 'playtest',
 }
 # Linhas do log do worker (formato de cli.run): "HH:MM:SS T01: início de review".
 PHASE_LINE = re.compile(r'^(\d\d:\d\d:\d\d) ([A-Za-z0-9_-]+): (início|fim) de (\w+)')
@@ -79,18 +80,22 @@ def task_elapsed(timing: dict[str, Any] | None, now: datetime) -> float | None:
 
 
 def current_phases(log: str) -> dict[str, str]:
-    """Fase em andamento de cada tarefa, segundo as linhas de início e fim do log."""
-    phases: dict[str, str] = {}
+    """Fase em andamento de cada tarefa, segundo as linhas de início e fim do log.
+
+    Uma fase dentro de outra, como o playtest dentro da integração, devolve a externa ao terminar.
+    """
+    open_phases: dict[str, list[str]] = {}
     for line in log.splitlines():
         match = PHASE_LINE.match(line)
         if match is None:
             continue
         _, task_id, edge, phase = match.groups()
+        stack = open_phases.setdefault(task_id, [])
         if edge == 'início':
-            phases[task_id] = phase
-        elif phases.get(task_id) == phase:
-            del phases[task_id]
-    return phases
+            stack.append(phase)
+        elif phase in stack:
+            del stack[len(stack) - 1 - stack[::-1].index(phase) :]
+    return {task_id: stack[-1] for task_id, stack in open_phases.items() if stack}
 
 
 def outcome(report: dict[str, Any]) -> int:

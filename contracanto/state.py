@@ -23,7 +23,7 @@ from .errors import RecoveryRequired, RunCancelled
 
 RunStatus = Literal['starting', 'running', 'completed', 'failed', 'cancelled']
 TaskStatus = Literal['pending', 'running', 'review', 'approved', 'failed', 'blocked', 'cancelled']
-Phase = Literal['implementation', 'review', 'repair', 'integration']
+Phase = Literal['implementation', 'review', 'repair', 'integration', 'playtest']
 
 TERMINAL_STATES: tuple[RunStatus, ...] = ('completed', 'failed', 'cancelled')
 UNFINISHED_STATUSES: tuple[TaskStatus, ...] = ('pending', 'running', 'review')
@@ -248,6 +248,8 @@ class RunState:
         self._started = time.monotonic()
         self._ended: float | None = None
         self._lock = threading.RLock()
+        # Fases abertas de cada tarefa, da externa para a interna: [nome, segundos das fases internas].
+        self._open: dict[str, list[list[Any]]] = {}
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -373,9 +375,21 @@ class RunState:
 
     @contextlib.contextmanager
     def phase(self, task_id: str, name: Phase) -> Iterator[None]:
-        """Acumula o tempo e os tokens gastos em uma fase da tarefa, mesmo quando ela falha."""
+        """Acumula o tempo e os tokens gastos em uma fase da tarefa, mesmo quando ela falha.
+
+        A fase em andamento fica em `timings.<id>.current_phase` enquanto roda. Uma fase aberta
+        dentro de outra, como o playtest dentro da integração, tem o tempo descontado da externa.
+        """
         started = time.monotonic()
         log.info('%s: início de %s', task_id, name)
+        frame: list[Any] = [name, 0.0]
+        with self._lock:
+            self._open.setdefault(task_id, []).append(frame)
+            self.timings.setdefault(task_id, {'phases': {}})['current_phase'] = name
+            try:
+                self.save()
+            except (OSError, RecoveryRequired) as error:
+                log.info('%s: fase não gravada agora: %s', task_id, error)
 
         def sink(role: usage.Role, used: usage.Usage) -> None:
             self.add_usage(task_id, name, role, used)
@@ -388,8 +402,18 @@ class RunState:
             log.info('%s: fim de %s após %.1fs', task_id, name, elapsed)
             with self._lock:
                 entry = self._phase_entry(task_id, name)
-                entry['seconds'] = round(entry['seconds'] + elapsed, 1)
+                entry['seconds'] = round(entry['seconds'] + max(elapsed - frame[1], 0.0), 1)
                 entry['count'] += 1
+                stack = self._open.get(task_id, [])
+                if stack and stack[-1] is frame:
+                    stack.pop()
+                timing = self.timings.setdefault(task_id, {'phases': {}})
+                if stack:
+                    stack[-1][1] += elapsed
+                    timing['current_phase'] = stack[-1][0]
+                else:
+                    self._open.pop(task_id, None)
+                    timing.pop('current_phase', None)
 
     def finish(self, state: RunStatus) -> None:
         with self._lock:

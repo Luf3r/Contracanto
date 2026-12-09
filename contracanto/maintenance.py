@@ -110,6 +110,12 @@ def summarize(report: dict[str, Any]) -> dict[str, Any]:
         for task_id, detail in details.items()
         if isinstance(detail, dict) and isinstance(detail.get('failure'), dict) and detail['failure'].get('category')
     }
+    timings = run.get('timings') or {}
+    phases = {
+        task_id: timing['current_phase']
+        for task_id, timing in timings.items()
+        if isinstance(timing, dict) and timing.get('current_phase')
+    }
     return {
         'run_id': run.get('run_id'),
         'state': run.get('state'),
@@ -117,6 +123,7 @@ def summarize(report: dict[str, Any]) -> dict[str, Any]:
         'error': run.get('error'),
         'duration_seconds': run.get('duration_seconds'),
         'statuses': run.get('statuses') or {},
+        'current_phases': phases,
         'target': run.get('target'),
         'task_errors': errors,
         'task_failures': failures,
