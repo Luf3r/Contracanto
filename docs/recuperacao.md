@@ -245,6 +245,8 @@ Para liberar um único worktree, use `git worktree remove "CAMINHO_EXATO"`. O Gi
 | `CreateProcessWithLogonW failed: 267` no stderr do codex | `CONTRACANTO_WORKTREES_DIR` dentro de `%LOCALAPPDATA%` com o servidor aberto pelo app Claude; use uma pasta fora de `AppData\Local` ou deixe o padrão (veja Executor Codex no README) |
 | `ficou …s sem progresso` | O executor travou ou só leu arquivos; aumente `CONTRACANTO_AGENT_IDLE_TIMEOUT` se a tarefa exige uma leitura longa antes de escrever |
 | `Comando de testes não encontrado` ou `Comando de preparação não encontrado` | O nome do executável e o PATH do worker |
+| `Variável de ambiente ausente ou vazia, exigida em CONTRACANTO_REQUIRED_ENV` | Defina a variável citada no `"env"` do servidor MCP (ou no terminal da CLI) e reinicie o servidor; o erro nunca mostra valores |
+| `Executável não encontrado no PATH, exigido em CONTRACANTO_REQUIRED_TOOLS` | Instale o executável citado, como o `rojo`, no PATH do processo MCP e reinicie o app |
 | Nenhum estado gerado | O log do MCP; falhas antes do primeiro estado aparecem ali |
 
 Reinicie a sessão do aplicativo depois de mudar o PATH ou o `.mcp.json`.

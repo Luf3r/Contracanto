@@ -2,15 +2,19 @@
 
 import itertools
 import json
+import logging
+import os
 import subprocess
 import sys
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 
 import support
 
-from contracanto import agents, config, errors, maintenance, runner, server
+from contracanto import agents, cli, config, errors, maintenance, runner, server
 from contracanto import process as proc
 
 ONLY_CLIS = staticmethod(lambda name: name if name in ('agy', 'claude') else None)
@@ -55,6 +59,96 @@ class SubmissionPreflightTests(unittest.TestCase):
     def test_missing_failure_is_tooling(self):
         with patch.object(runner.shutil, 'which', return_value=None), self.assertRaises(RuntimeError) as caught:
             runner.preflight(support.Path('.'), ['nada'], None)
+        self.assertEqual(errors.failure_category(caught.exception), 'tooling')
+
+
+SECRET = 'valor-que-nunca-aparece'
+
+
+class RequiredEnvironmentTests(unittest.TestCase):
+    """CONTRACANTO_REQUIRED_ENV e CONTRACANTO_REQUIRED_TOOLS recusam antes de reservar."""
+
+    PLAN = json.dumps({'tasks': [support.task('A')]})
+    TEST = json.dumps([sys.executable, '-c', 'pass'])
+
+    def setUp(self):
+        env = {k: v for k, v in os.environ.items() if k not in ('CONTRACANTO_PRESENTE', 'CONTRACANTO_FALTA')}
+        env['CONTRACANTO_PRESENTE'] = SECRET
+        for patcher in (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(config, 'TEST_COMMAND', None),
+            patch.object(config, 'AGENT_MODEL', ''),
+            patch.object(runner.shutil, 'which', side_effect=self.which),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def which(name):
+        return None if name == 'rojo-ausente' else name
+
+    def refused(self, call, expected):
+        with (
+            support.temp_workspace(server) as ws,
+            patch.object(server.process, 'launch_detached', return_value=(5, True)) as launch,
+        ):
+            result = call()
+            reserved = ws.lock.exists()
+        self.assertTrue(result.startswith('Erro: '), result)
+        self.assertIn(expected, result)
+        self.assertNotIn(SECRET, result)
+        self.assertFalse(reserved)
+        launch.assert_not_called()
+
+    def test_missing_variable_is_refused_by_name(self):
+        required = ('CONTRACANTO_PRESENTE', 'CONTRACANTO_FALTA')
+        with patch.object(config, 'REQUIRED_ENV', required):
+            self.refused(lambda: server.submit_plan(self.PLAN, test_command_json=self.TEST), 'CONTRACANTO_FALTA')
+            os.environ['CONTRACANTO_FALTA'] = '   '
+            self.refused(lambda: server.submit_plan(self.PLAN, test_command_json=self.TEST), 'CONTRACANTO_FALTA')
+
+    def test_missing_tool_is_refused_by_name(self):
+        with patch.object(config, 'REQUIRED_TOOLS', ('rojo-ausente',)):
+            self.refused(lambda: server.submit_plan(self.PLAN, test_command_json=self.TEST), 'rojo-ausente')
+
+    def test_resume_is_refused_too(self):
+        plan = json.loads(self.PLAN)
+        with (
+            patch.object(config, 'REQUIRED_ENV', ('CONTRACANTO_FALTA',)),
+            patch.object(maintenance, 'resume_plan', return_value=plan),
+        ):
+            self.refused(lambda: server.resume_run(test_command_json=self.TEST), 'CONTRACANTO_FALTA')
+
+    def test_cli_is_refused_before_reserving(self):
+        with support.temp_dir() as directory:
+            (directory / 'plan.json').write_text(self.PLAN)
+            argv = ['contracanto', str(directory / 'plan.json'), '--repo', str(directory), '--test', 'x']
+            with (
+                patch.object(config, 'REQUIRED_TOOLS', ('rojo-ausente',)),
+                patch.object(sys, 'argv', argv),
+                patch.object(logging, 'basicConfig'),
+                patch.object(runner, 'execute') as execute,
+                redirect_stdout(StringIO()),
+                redirect_stderr(StringIO()),
+                self.assertRaises(SystemExit) as exit,
+            ):
+                cli.run()
+            self.assertFalse((directory / '.agent-runs' / 'run.lock').exists())
+        self.assertTrue(str(exit.exception.code).startswith('Erro: '), exit.exception.code)
+        self.assertIn('rojo-ausente', str(exit.exception.code))
+        execute.assert_not_called()
+
+    def test_present_requirements_and_empty_lists_pass(self):
+        runner.check_required()
+        with (
+            patch.object(config, 'REQUIRED_ENV', ('CONTRACANTO_PRESENTE',)),
+            patch.object(config, 'REQUIRED_TOOLS', ('rojo',)),
+        ):
+            runner.check_required()
+
+    def test_refusal_is_tooling(self):
+        with patch.object(config, 'REQUIRED_ENV', ('CONTRACANTO_FALTA',)), self.assertRaises(RuntimeError) as caught:
+            runner.preflight(support.Path('.'), [sys.executable], None)
         self.assertEqual(errors.failure_category(caught.exception), 'tooling')
 
 

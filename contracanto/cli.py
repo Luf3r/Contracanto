@@ -164,6 +164,9 @@ def _dispatch(parser: argparse.ArgumentParser, args: argparse.Namespace, ws: sta
         parser.error(f'Não foi possível ler o plano: {error}')
     except ValueError as error:
         parser.error(str(error))
+    if not args.reservation:
+        # Antes de reservar: o worker do MCP já passou por esta conferência na submissão.
+        runner.check_required()
     result = runner.execute(
         ws,
         plan,

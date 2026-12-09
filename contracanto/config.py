@@ -184,6 +184,11 @@ BINARY_ALLOW = _strings('BINARY_ALLOW', what='padrões fnmatch')
 # recebendo o ambiente completo. O filtro não substitui o sandbox do executor.
 SECRET_ENV = _strings('SECRET_ENV', ENV_NAME, 'nomes de variáveis de ambiente')
 
+# O que o ambiente do worker precisa ter antes de qualquer tarefa: variáveis definidas e não vazias,
+# e executáveis que resolvem no PATH. A recusa cita os nomes, nunca os valores.
+REQUIRED_ENV = _strings('REQUIRED_ENV', ENV_NAME, 'nomes de variáveis de ambiente')
+REQUIRED_TOOLS = _strings('REQUIRED_TOOLS', what='nomes de executáveis')
+
 # Preço por modelo para estimar o custo das chamadas (veja pricing.py); vazio deixa só os tokens.
 PRICES = pricing.load(os.environ.get(ENV_PREFIX + 'PRICES_JSON'), ENV_PREFIX + 'PRICES_JSON')
 # Como cada papel é cobrado: `api` cobra por token; `plan` sai do limite de uma assinatura, e o
@@ -219,6 +224,8 @@ TUNABLE = (
     'SECRET_ENV',
     'BLOCK_BINARIES',
     'BINARY_ALLOW',
+    'REQUIRED_ENV',
+    'REQUIRED_TOOLS',
     'PRICES_JSON',
     'EXECUTOR_BILLING',
     'REVIEWER_BILLING',

@@ -68,19 +68,41 @@ def resolve_command(command: Sequence[str], root: Path, label: str) -> list[str]
     return list(command)
 
 
+def check_required() -> None:
+    """Recusa a execução quando falta o que o operador exigiu em REQUIRED_ENV e REQUIRED_TOOLS.
+
+    A mensagem cita só os nomes: o valor de uma variável nunca aparece.
+    """
+    missing_env = [name for name in config.REQUIRED_ENV if not os.environ.get(name, '').strip()]
+    if missing_env:
+        message = (
+            f'Variável de ambiente ausente ou vazia, exigida em {config.ENV_PREFIX}REQUIRED_ENV: '
+            f'{", ".join(missing_env)}. Defina-a no ambiente do servidor MCP (ou do terminal) e reinicie'
+        )
+        raise tag(RuntimeError(message), 'tooling')
+    missing_tools = [name for name in config.REQUIRED_TOOLS if not shutil.which(name)]
+    if missing_tools:
+        message = (
+            f'Executável não encontrado no PATH, exigido em {config.ENV_PREFIX}REQUIRED_TOOLS: '
+            f'{", ".join(missing_tools)}. Instale e reinicie o servidor MCP'
+        )
+        raise tag(RuntimeError(message), 'tooling')
+
+
 def preflight(root: Path, tests: Sequence[str], setup: Sequence[str] | None) -> tuple[list[str], list[str] | None]:
     """Confere o ambiente antes de qualquer tarefa e devolve os comandos resolvidos.
 
     Vale para o worker, logo antes de começar, e para a submissão pelo MCP, que assim recusa
-    antes de reservar a execução: os CLIs no PATH (o do executor configurado e o claude), o
-    modelo do executor na lista do agy e o
-    executável dos comandos de testes e de preparação. O Git é conferido antes, por
-    check_repository.
+    antes de reservar a execução: os CLIs no PATH (o do executor configurado e o claude), as
+    variáveis e executáveis exigidos pelo operador (check_required), o modelo do executor na
+    lista do agy e o executável dos comandos de testes e de preparação. O Git é conferido antes,
+    por check_repository.
     """
     missing = [name for name in (agents.executor_cli(), 'claude') if not shutil.which(name)]
     if missing:
         message = f'Não encontrado no PATH: {", ".join(missing)}. Instale, autentique e reinicie o servidor MCP'
         raise tag(RuntimeError(message), 'tooling')
+    check_required()
     resolved_tests = resolve_command(tests, root, 'Comando de testes')
     resolved_setup = resolve_command(setup, root, 'Comando de preparação') if setup else None
     agents.check_model()

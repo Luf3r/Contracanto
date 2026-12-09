@@ -80,7 +80,7 @@ class ConfigLimitTests(unittest.TestCase):
 class NameListTests(unittest.TestCase):
     """Listas JSON de nomes, como CONTRACANTO_SECRET_ENV."""
 
-    NAMES = ('SECRET_ENV', 'BINARY_ALLOW')
+    NAMES = ('SECRET_ENV', 'BINARY_ALLOW', 'REQUIRED_ENV', 'REQUIRED_TOOLS')
 
     def read(self, **env):
         names = ', '.join(f'list(c.{name})' for name in self.NAMES)
@@ -95,6 +95,15 @@ class NameListTests(unittest.TestCase):
     def test_secret_env_accepts_variable_names(self):
         result = self.read(CONTRACANTO_SECRET_ENV='["ROBLOX_API_KEY", "_outra", "ROBLOX_API_KEY"]')
         self.assertEqual(json.loads(result.stdout)[0], ['ROBLOX_API_KEY', '_outra'])
+
+    def test_required_lists_are_read(self):
+        result = self.read(CONTRACANTO_REQUIRED_ENV='["ROBLOX_API_KEY"]', CONTRACANTO_REQUIRED_TOOLS='["rojo"]')
+        self.assertEqual(json.loads(result.stdout)[2:], [['ROBLOX_API_KEY'], ['rojo']])
+        for name, value in (('CONTRACANTO_REQUIRED_ENV', '["A-B"]'), ('CONTRACANTO_REQUIRED_TOOLS', '"rojo"')):
+            with self.subTest(name=name):
+                result = self.read(**{name: value})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(name, result.stderr)
 
     def test_invalid_secret_env_stops_with_the_variable_name(self):
         for value in ('ROBLOX_API_KEY', '"ROBLOX_API_KEY"', '[1]', '[""]', '["com espaço"]', '["A=B"]', '{}'):
