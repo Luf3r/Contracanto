@@ -15,6 +15,12 @@ Antes de encerrar uma tarefa ou preparar um commit, rode a mesma verificação d
 .\.venv\Scripts\python.exe scripts/run_tests.py
 ```
 
+`scripts/check.py` roda os quatro, nessa ordem, com o interpretador que o executou, e para no primeiro que falhar, saindo com o código dele. É o atalho para quem só pode passar um comando, como o `--test` de uma execução do Contracanto sobre este repositório:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/check.py
+```
+
 - Use `ruff format` só nos arquivos que você alterou.
 - Ao mudar dependências, atualize `pyproject.toml` e `requirements.lock.txt` juntos e rode `scripts/check_lock.py`.
 - Os testes não chamam modelos nem consomem cota. Um teste novo também não pode chamar: simule `agents.run_agy`, `agents.run_codex` ou `process.run`.
