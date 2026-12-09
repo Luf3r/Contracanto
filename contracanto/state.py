@@ -445,6 +445,27 @@ def _add_cost(entry: dict[str, Any], cost: pricing.CallCost) -> None:
         entry['long_context_calls'] = entry.get('long_context_calls', 0) + 1
 
 
+@contextlib.contextmanager
+def queued(slots: threading.BoundedSemaphore | None, stop: StopSignal | None) -> Iterator[None]:
+    """Ocupa uma vaga do comando de testes enquanto o bloco roda; sem `slots`, não espera.
+
+    A espera confere o pedido de parada a cada STOP_POLL_INTERVAL segundos e não conta para o
+    tempo limite do comando, que só começa quando ele é lançado, dentro do bloco.
+    """
+    if slots is None:
+        yield
+        return
+    if stop is not None:
+        stop.check()
+    while not slots.acquire(timeout=config.STOP_POLL_INTERVAL):
+        if stop is not None:
+            stop.check()
+    try:
+        yield
+    finally:
+        slots.release()
+
+
 @dataclass
 class RunContext:
     """Tudo o que uma execução em andamento precisa, passado explicitamente."""
@@ -463,6 +484,8 @@ class RunContext:
     tests: Sequence[str] | None = None
     # Commit cujas dependências a preparação instalou na raiz, para a integração.
     root_prepared: str | None = None
+    # Vagas do comando de testes (CONTRACANTO_TEST_CONCURRENCY); None é sem limite.
+    test_slots: threading.BoundedSemaphore | None = None
     _baselines: dict[str, concurrent.futures.Future] = field(default_factory=dict, repr=False)
     _baseline_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -494,7 +517,13 @@ class RunContext:
         branch: str | None = None,
     ) -> RunContext:
         stop = StopSignal(ws.stop_file(run_id), ws.commands(run_id))
-        return cls(ws, run_id, RunState(ws.status(run_id), run_id), stop, keep_worktrees, setup, branch)
+        slots = threading.BoundedSemaphore(config.TEST_CONCURRENCY) if config.TEST_CONCURRENCY else None
+        run = RunState(ws.status(run_id), run_id)
+        return cls(ws, run_id, run, stop, keep_worktrees, setup, branch, test_slots=slots)
+
+    def test_slot(self) -> contextlib.AbstractContextManager[None]:
+        """Vaga do comando de testes desta execução; veja `queued`."""
+        return queued(self.test_slots, self.stop)
 
     @property
     def root(self) -> Path:

@@ -1,8 +1,13 @@
 """Agendamento de lotes e regras de escopo, sem Git nem subprocessos."""
 
+import threading
 import unittest
+from unittest.mock import patch
 
-from contracanto import plan, runner
+import support
+
+from contracanto import config, plan, runner, state
+from contracanto.errors import RunCancelled
 from contracanto.state import TaskStatus
 
 
@@ -41,6 +46,46 @@ class SchedulingTests(unittest.TestCase):
         self.assertTrue(plan.in_scope(['src'], 'src'))
         self.assertFalse(plan.in_scope(['src'], 'src2/app.py'))
         self.assertFalse(plan.in_scope(['src/app.py'], 'src/app.py.bak'))
+
+
+class TestQueueTests(unittest.TestCase):
+    """Vagas do comando de testes (CONTRACANTO_TEST_CONCURRENCY), sem subprocessos."""
+
+    def test_context_has_slots_only_with_a_limit(self):
+        with support.temp_workspace() as ws:
+            self.assertIsNone(support.context(ws).test_slots)
+            with patch.object(config, 'TEST_CONCURRENCY', 2):
+                slots = support.context(ws).test_slots
+            assert slots is not None
+            self.assertTrue(slots.acquire(blocking=False))
+            self.assertTrue(slots.acquire(blocking=False))
+            self.assertFalse(slots.acquire(blocking=False))
+
+    def test_without_slots_nothing_waits(self):
+        with state.queued(None, None):
+            pass
+
+    def test_stop_during_the_wait_cancels_without_entering(self):
+        with support.temp_workspace() as ws:
+            ctx = support.context(ws)
+            ctx.test_slots = threading.BoundedSemaphore(1)
+            ctx.test_slots.acquire()
+            entered = []
+            timer = threading.Timer(0.3, lambda: ws.stop_file(ctx.run_id).touch())
+            ws.run_dir(ctx.run_id).mkdir(parents=True)
+            timer.start()
+            try:
+                with self.assertRaises(RunCancelled), ctx.test_slot():
+                    entered.append(True)
+            finally:
+                timer.cancel()
+            self.assertEqual(entered, [])
+
+    def test_slot_is_released_when_the_command_fails(self):
+        slots = threading.BoundedSemaphore(1)
+        with self.assertRaises(ValueError), state.queued(slots, None):
+            raise ValueError('falhou')
+        self.assertTrue(slots.acquire(blocking=False))
 
 
 if __name__ == '__main__':

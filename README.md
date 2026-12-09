@@ -112,6 +112,7 @@ Os ajustes abaixo são feitos por variáveis de ambiente. No MCP, defina-as em `
 | Variável | Padrão | Efeito |
 | --- | --- | --- |
 | `CONTRACANTO_TEST_TIMEOUT` | 600 | Segundos para cada execução do comando de testes |
+| `CONTRACANTO_TEST_CONCURRENCY` | 0 | Comandos de testes rodando ao mesmo tempo na execução, somando a base, os worktrees e a integração (0 a 8; 0 é sem limite). Os demais esperam a vez numa fila; a espera não conta para `CONTRACANTO_TEST_TIMEOUT`, e um pedido de parada a interrompe. A preparação na raiz não entra na fila. Use `2` para testes pela Luau Execution do Roblox, que aceita duas execuções simultâneas por universo |
 | `CONTRACANTO_SETUP_TIMEOUT` | 600 | Segundos para o comando de preparação de cada worktree |
 | `CONTRACANTO_AGENT_TIMEOUT` | 1600 | Segundos para cada chamada ao `agy`; mínimo 160 |
 | `CONTRACANTO_AGENT_IDLE_TIMEOUT` | 600 | Segundos sem saída nova do `agy` nem alteração de arquivos no worktree até a chamada ser encerrada como parada (categoria `stalled`), contando como uma tentativa; `0` desliga |

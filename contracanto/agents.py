@@ -9,6 +9,7 @@ import logging
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Iterator, Sequence
@@ -19,7 +20,7 @@ from typing import Any
 from . import config, gitops, process, usage
 from .errors import RecoveryRequired, RunCancelled, describe, tag
 from .plan import Task
-from .state import RunContext, StopSignal
+from .state import RunContext, StopSignal, queued
 
 log = logging.getLogger('contracanto')
 
@@ -469,7 +470,8 @@ def base_tests(ctx: RunContext, wt: Path, base: str, branch: str) -> BaseTests |
         return None
 
     def compute() -> BaseTests:
-        result = gitops.run_tests(tests, wt, base, expected_branch=branch, stop=ctx.stop)
+        with ctx.test_slot():
+            result = gitops.run_tests(tests, wt, base, expected_branch=branch, stop=ctx.stop)
         output = (result.stdout + '\n' + result.stderr)[-config.TEST_OUTPUT_TAIL :]
         outcome = f'falharam (código {result.returncode})' if result.returncode else 'passaram'
         log.info('Testes da base %s: %s', base[:12], outcome)
@@ -538,17 +540,24 @@ def _decode_patch(patch: bytes) -> tuple[str, str]:
     raise AssertionError('latin-1 decodifica qualquer sequência de bytes')
 
 
-def review(artifact: Artifact, test_command: Sequence[str], stop: StopSignal | None = None) -> ReviewResult:
+def review(
+    artifact: Artifact,
+    test_command: Sequence[str],
+    stop: StopSignal | None = None,
+    test_slots: threading.BoundedSemaphore | None = None,
+) -> ReviewResult:
     """Roda os testes no worktree e pede o veredito; aprova apenas com ambos positivos.
 
-    Devolve a aprovação e o parecer, que inclui a saída dos testes quando eles falham.
+    Devolve a aprovação e o parecer, que inclui a saída dos testes quando eles falham. Com
+    `test_slots`, os testes esperam uma vaga da execução (veja `state.queued`).
     """
     task = artifact.task
     wt = Path(artifact.worktree)
     head = gitops.head(wt)
     if artifact.commit is not None and artifact.commit != head:
         raise RuntimeError('HEAD do worktree difere do commit candidato')
-    test = gitops.run_tests(test_command, wt, head, expected_branch=artifact.branch, stop=stop)
+    with queued(test_slots, stop):
+        test = gitops.run_tests(test_command, wt, head, expected_branch=artifact.branch, stop=stop)
     test_output = (test.stdout + '\n' + test.stderr)[-config.TEST_OUTPUT_TAIL :]
     base = artifact.base_failure
     if test.returncode and base is not None:
