@@ -80,7 +80,7 @@ class ConfigLimitTests(unittest.TestCase):
 class NameListTests(unittest.TestCase):
     """Listas JSON de nomes, como CONTRACANTO_SECRET_ENV."""
 
-    NAMES = ('SECRET_ENV',)
+    NAMES = ('SECRET_ENV', 'BINARY_ALLOW')
 
     def read(self, **env):
         names = ', '.join(f'list(c.{name})' for name in self.NAMES)
@@ -103,6 +103,26 @@ class NameListTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('CONTRACANTO_SECRET_ENV', result.stderr)
                 self.assertIn('ConfigError', result.stderr)
+
+
+class BinaryGuardConfigTests(unittest.TestCase):
+    def read(self, **env):
+        code = 'import json; from contracanto import config as c; print(json.dumps([c.BLOCK_BINARIES, c.BINARY_ALLOW]))'
+        environment = {k: v for k, v in os.environ.items() if not k.startswith('CONTRACANTO_')}
+        environment.update(env, PYTHONPATH=str(ROOT))
+        return subprocess.run([sys.executable, '-c', code], env=environment, capture_output=True, text=True)
+
+    def test_default_is_off_and_values_are_read(self):
+        self.assertEqual(json.loads(self.read().stdout), [False, []])
+        result = self.read(CONTRACANTO_BLOCK_BINARIES='1', CONTRACANTO_BINARY_ALLOW='["assets/*.png"]')
+        self.assertEqual(json.loads(result.stdout), [True, ['assets/*.png']])
+
+    def test_invalid_values_name_the_variable(self):
+        for name, value in (('CONTRACANTO_BLOCK_BINARIES', '2'), ('CONTRACANTO_BINARY_ALLOW', '"*.png"')):
+            with self.subTest(name=name):
+                result = self.read(**{name: value})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(name, result.stderr)
 
 
 class PinnedCommandTests(unittest.TestCase):

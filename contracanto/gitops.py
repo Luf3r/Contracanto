@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import itertools
 import os
 import stat
@@ -192,9 +193,92 @@ def changed_between(wt: str | Path, before: str, after: str) -> list[str]:
 
 
 def check_scope(task: plan.Task, wt: str | Path, base: str) -> None:
-    """Cobre alterações não commitadas, inclusive não rastreadas, e commits desde a base."""
+    """Cobre alterações não commitadas, inclusive não rastreadas, e commits desde a base.
+
+    Com CONTRACANTO_BLOCK_BINARIES, recusa também os binários fora de CONTRACANTO_BINARY_ALLOW.
+    """
     check_paths_in_scope(task, changed_files(wt))
     check_tree_scope(task, wt, base, 'HEAD')
+    if config.BLOCK_BINARIES:
+        check_binaries(task, wt, base)
+
+
+# Opções que fazem o Git ler o índice temporário sem caches nem marcas do índice do usuário.
+_FRESH_INDEX = ('-c', 'core.fsmonitor=false', '-c', 'core.splitIndex=false')
+
+
+def _base_of_submodule(wt: str | Path, base: str, name: str, module: Path) -> str:
+    """Commit do submódulo na base do repositório externo, ou a árvore vazia para um submódulo novo."""
+    found = git('rev-parse', '--verify', '--quiet', f'{base}:{name}', cwd=wt, check=False)
+    if found.returncode:
+        return git('mktree', cwd=module, input_bytes=b'').stdout.strip()
+    commit = found.stdout.strip()
+    if git('cat-file', '-e', f'{commit}^{{commit}}', cwd=module, check=False).returncode:
+        message = (
+            f'Não foi possível conferir binários no submódulo {name}: o commit {commit[:12]} da base não está nele'
+        )
+        raise tag(RuntimeError(message), 'scope')
+    return commit
+
+
+def binary_changes(wt: str | Path, base: str) -> list[str]:
+    """Arquivos binários que diferem entre `base` e o worktree, inclusive não commitados e não rastreados.
+
+    Binário é o que o `git diff --numstat` conta com `-` nas duas colunas, como nos atributos do
+    repositório. Os submódulos com checkout são conferidos por dentro, contra o commit da base.
+    """
+    with tempfile.TemporaryDirectory() as directory:
+        # Um índice próprio com o HEAD e os não rastreados como intent-to-add: o diff contra a base
+        # cobre commits, alterações e arquivos novos sem tocar no índice do worktree.
+        env = {'GIT_INDEX_FILE': str(Path(directory).resolve() / 'index')}
+        git(*_FRESH_INDEX, 'read-tree', 'HEAD', cwd=wt, env_overrides=env)
+        git(*_FRESH_INDEX, 'add', '--intent-to-add', '--all', '--', '.', cwd=wt, env_overrides=env)
+        records = git_records(
+            *_FRESH_INDEX,
+            'diff',
+            '--numstat',
+            '--no-renames',
+            '--no-textconv',
+            '--no-ext-diff',
+            '--ignore-submodules=all',
+            '-z',
+            base,
+            '--',
+            cwd=wt,
+            env_overrides=env,
+        )
+        modules = [
+            entry.split('	', 1)[1]
+            for entry in git_records(*_FRESH_INDEX, 'ls-files', '--stage', '-z', cwd=wt, env_overrides=env)
+            if entry.startswith('160000 ')
+        ]
+    found = []
+    for record in records:
+        added, deleted, name = record.split('	', 2)
+        if added == '-' and deleted == '-':
+            found.append(name)
+    for name in modules:
+        module = Path(wt) / name
+        if (module / '.git').exists():
+            inner = _base_of_submodule(wt, base, name, module)
+            found.extend(f'{name}/{path}' for path in binary_changes(module, inner))
+    return found
+
+
+def check_binaries(task: plan.Task, wt: str | Path, base: str) -> None:
+    """Recusa binários adicionados ou alterados que não casam com CONTRACANTO_BINARY_ALLOW."""
+    refused = [
+        name
+        for name in binary_changes(wt, base)
+        if not any(fnmatch.fnmatchcase(name, pattern) for pattern in config.BINARY_ALLOW)
+    ]
+    if refused:
+        shown = ', '.join(refused[:10]) + (f' e mais {len(refused) - 10}' if len(refused) > 10 else '')
+        message = (
+            f'Arquivo binário alterado em {task["id"]} com {config.ENV_PREFIX}BLOCK_BINARIES=1: {shown}. Binários e assets '
+            f'gerados ficam fora das tarefas; libere o padrão em {config.ENV_PREFIX}BINARY_ALLOW se for o caso'
+        )
+        raise tag(RuntimeError(message), 'scope')
 
 
 def protect_untracked_files(root: Path, before: str, after: str) -> None:
