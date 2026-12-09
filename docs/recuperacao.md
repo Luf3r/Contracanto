@@ -88,7 +88,7 @@ Em `details.<id>`:
   - `executor_noop`: o executor terminou sem alterar arquivos;
   - `timeout`: um comando passou do tempo limite;
   - `stalled`: o executor ficou `CONTRACANTO_AGENT_IDLE_TIMEOUT` segundos sem saída nova nem alteração de arquivos no worktree e foi encerrado, depois das novas tentativas;
-  - `scope`: arquivo alterado fora de `files`;
+  - `scope`: arquivo alterado fora de `files` ou, com `CONTRACANTO_BLOCK_BINARIES=1`, binário fora de `CONTRACANTO_BINARY_ALLOW`;
   - `patch_too_large`: o patch passa de `CONTRACANTO_REVIEW_PATCH_LIMIT`;
   - `inherited_base`: os testes já falhavam na base e continuam falhando;
   - `review_rejected`: rejeitada depois de todas as correções;

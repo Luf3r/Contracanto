@@ -96,7 +96,7 @@ A categoria de cada falha está em `task_failures` e em `details.<id>.failure`.
 |---|---|
 | `tooling` | Corrija o ambiente (PATH, login, modelo) antes de qualquer retomada |
 | `executor_noop` | Leia o relatório: costuma faltar arquivo em `files` ou a tarefa contradiz o código. Replaneje |
-| `scope` | O executor mexeu fora de `files`. Amplie `files` ou explicite o limite e replaneje |
+| `scope` | O executor mexeu fora de `files`, ou alterou um binário com o bloqueio de binários ligado (a mensagem cita os caminhos). Amplie `files` ou explicite o limite e replaneje; um binário sai da tarefa |
 | `criteria_unverifiable` | Reescreva o critério para o que o comando de testes comprova |
 | `patch_too_large` | Divida a tarefa |
 | `review_rejected` | Leia os pareceres. Na segunda rejeição, replaneje a tarefa em vez de usar resume_run |

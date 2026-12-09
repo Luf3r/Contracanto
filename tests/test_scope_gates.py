@@ -2,11 +2,12 @@
 
 import sys
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import support
 
-from contracanto import agents, gitops, runner
+from contracanto import agents, config, gitops, runner
 
 
 class ScopeGateTests(support.RepositoryTestCase):
@@ -201,3 +202,89 @@ class ScopeGateTests(support.RepositoryTestCase):
             self.assertEqual(states, {'A': 'failed'})
             self.assertEqual(git('rev-parse', 'HEAD').stdout.strip(), base)
             self.assertIn('fora do escopo', support.read_status(self.ws)['details']['A']['error'])
+
+
+BINARY = bytes(range(256)) * 4
+
+
+class BinaryGuardTests(support.RepositoryTestCase):
+    """CONTRACANTO_BLOCK_BINARIES e CONTRACANTO_BINARY_ALLOW."""
+
+    def run_task(self, files, written, block=True, allow=()):
+        """Executa uma tarefa que grava `written` (caminho para bytes) e devolve o estado e o erro."""
+        with self.repository() as (root, store, base, task, git):
+
+            def agent(prompt, wt, stop=None):
+                for name, content in written.items():
+                    (wt / name).parent.mkdir(parents=True, exist_ok=True)
+                    (wt / name).write_bytes(content)
+                return 'done'
+
+            with (
+                patch.object(config, 'BLOCK_BINARIES', block),
+                patch.object(config, 'BINARY_ALLOW', tuple(allow)),
+                patch.object(agents, 'run_agy', side_effect=agent),
+            ):
+                states = runner.execute(
+                    self.ws, {'tasks': [dict(task, files=files)]}, 1, 0, [sys.executable, '-c', 'pass']
+                )
+            details = support.read_status(self.ws)['details']['A']
+            return states['A'], details, git('rev-parse', 'HEAD').stdout.strip() == base
+
+    def test_binary_in_scope_fails_as_scope(self):
+        status, details, untouched = self.run_task(['assets/'], {'assets/bau.fbx': BINARY})
+        self.assertEqual(status, 'failed')
+        self.assertEqual(details['failure']['category'], 'scope')
+        self.assertIn('assets/bau.fbx', details['error'])
+        self.assertTrue(untouched)
+
+    def test_allow_list_lets_matching_binaries_through(self):
+        written = {'assets/icone.png': BINARY, 'assets/ids.lua': b'return {}\n'}
+        status, _, _ = self.run_task(['assets/'], written, allow=['assets/*.png'])
+        self.assertEqual(status, 'approved')
+        status, details, _ = self.run_task(
+            ['assets/'], dict(written, **{'assets/bau.fbx': BINARY}), allow=['assets/*.png']
+        )
+        self.assertEqual(status, 'failed')
+        self.assertIn('assets/bau.fbx', details['error'])
+        self.assertNotIn('icone.png', details['error'])
+
+    def test_without_the_block_binaries_pass(self):
+        status, _, untouched = self.run_task(['assets/'], {'assets/bau.fbx': BINARY}, block=False)
+        self.assertEqual(status, 'approved')
+        self.assertFalse(untouched)
+
+    def test_text_changes_pass_with_the_block(self):
+        status, _, _ = self.run_task(['allowed.txt'], {'allowed.txt': 'çãé\n'.encode()})
+        self.assertEqual(status, 'approved')
+
+    def test_committed_and_uncommitted_binaries_are_found(self):
+        with self.repository() as (root, store, base, task, git):
+            (root / 'committed.bin').write_bytes(BINARY)
+            git('add', 'committed.bin')
+            git('commit', '-m', 'binário commitado')
+            (root / 'untracked.bin').write_bytes(BINARY)
+            (root / 'outside.txt').write_text('texto\n')
+            found = gitops.binary_changes(root, base)
+            self.assertEqual(sorted(found), ['committed.bin', 'untracked.bin'])
+            # O índice do repositório não muda: o arquivo novo continua não rastreado.
+            self.assertIn('untracked.bin', git('ls-files', '--others').stdout)
+
+    def test_binaries_inside_a_submodule_are_found(self):
+        with self.repository() as (root, store, base, task, git):
+            vendor = root / 'vendor'
+            vendor.mkdir()
+            git('init', cwd=vendor)
+            (vendor / 'readme.txt').write_text('original')
+            git('add', '.', cwd=vendor)
+            git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-m', 'initial', cwd=vendor)
+            git('config', '-f', '.gitmodules', 'submodule.vendor.path', 'vendor')
+            git('config', '-f', '.gitmodules', 'submodule.vendor.url', './vendor')
+            git('add', '.gitmodules', 'vendor')
+            git('commit', '-m', 'Register submodule')
+            registered = git('rev-parse', 'HEAD').stdout.strip()
+            (vendor / 'model.fbx').write_bytes(BINARY)
+            self.assertEqual(gitops.binary_changes(root, registered), ['vendor/model.fbx'])
+            scoped: Any = dict(task, files=['vendor'])
+            with patch.object(config, 'BLOCK_BINARIES', True), self.assertRaisesRegex(RuntimeError, 'vendor/model.fbx'):
+                gitops.check_scope(scoped, root, registered)

@@ -174,6 +174,11 @@ WORKTREES_DIR = _text('WORKTREES_DIR', '')
 TEST_COMMAND = _command('TEST_COMMAND')
 SETUP_COMMAND = _command('SETUP_COMMAND', allow_empty=True)
 
+# Com 1, uma tarefa que adiciona ou altera um arquivo binário (pelo `git diff --numstat`) falha com
+# a categoria scope, salvo quando o caminho casa com um padrão fnmatch de BINARY_ALLOW.
+BLOCK_BINARIES = _count('BLOCK_BINARIES', 0, range(2)) == 1
+BINARY_ALLOW = _strings('BINARY_ALLOW', what='padrões fnmatch')
+
 # Variáveis que nunca chegam ao executor (agy ou Codex) nem ao revisor, como a chave de uma API
 # que só o comando de testes usa. O comando de testes, o de preparação e o worker continuam
 # recebendo o ambiente completo. O filtro não substitui o sandbox do executor.
@@ -212,6 +217,8 @@ TUNABLE = (
     'TEST_COMMAND',
     'SETUP_COMMAND',
     'SECRET_ENV',
+    'BLOCK_BINARIES',
+    'BINARY_ALLOW',
     'PRICES_JSON',
     'EXECUTOR_BILLING',
     'REVIEWER_BILLING',
