@@ -438,7 +438,7 @@ def review_task(
             phase = 'review'
             gitops.check_scope(task, Path(artifact.worktree), base)
             with run.phase(task_id, 'review'):
-                result = agents.review(artifact, tests, ctx.stop)
+                result = agents.review(artifact, tests, ctx.stop, ctx.test_slots)
             approved, feedback = result
             log.info('%s: revisão %d %s', task_id, attempt + 1, 'aprovada' if approved else 'rejeitada')
             _record_review(ctx, task_id, attempt + 1, approved, feedback)
@@ -659,9 +659,10 @@ def integrate(
         gitops.check_tree_scope(task, root, target.head, integrated_head)
     try:
         prepare_root(ctx, task_id, integrated_head, target.branch)
-        integrated = gitops.run_tests(
-            tests, root, integrated_head, recovery=True, expected_branch=target.branch, stop=ctx.stop
-        )
+        with ctx.test_slot():
+            integrated = gitops.run_tests(
+                tests, root, integrated_head, recovery=True, expected_branch=target.branch, stop=ctx.stop
+            )
         ctx.stop.check()
         hint = registry_hint(integrated.stdout + integrated.stderr)
         if hint:

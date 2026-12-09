@@ -154,6 +154,9 @@ AGENT_RETRIES = _count('AGENT_RETRIES', 1, range(4))
 # Vezes que wait_for_run relança sozinho, com as tarefas que faltam, uma execução cujo
 # worker morreu sem registrar o estado final; 0 desliga.
 AUTO_RESUME = _count('AUTO_RESUME', 1, range(4))
+# Comandos de testes rodando ao mesmo tempo, somando a base, os worktrees e a integração; 0 é
+# sem limite. Serve a quem testa num serviço com limite de execuções simultâneas.
+TEST_CONCURRENCY = _count('TEST_CONCURRENCY', 0, range(9))
 # Caracteres do patch aceitos em um pedido de revisão; acima disso a tarefa falha em vez de
 # ser revisada pela metade.
 REVIEW_PATCH_LIMIT = _count('REVIEW_PATCH_LIMIT', 400_000, range(1, 10_000_001))
@@ -191,6 +194,7 @@ TEST_OUTPUT_TAIL = 10000
 TUNABLE = (
     'GIT_TIMEOUT',
     'TEST_TIMEOUT',
+    'TEST_CONCURRENCY',
     'SETUP_TIMEOUT',
     'AGENT_TIMEOUT',
     'AGENT_IDLE_TIMEOUT',
