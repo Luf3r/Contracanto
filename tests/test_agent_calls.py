@@ -11,11 +11,12 @@ from unittest.mock import patch
 
 import support
 
-from contracanto import agents, config, gitops, runner, server
+from contracanto import agents, config, errors, gitops, runner, server
 from contracanto import process as proc
 from contracanto import state as st
 
 PASS = [sys.executable, '-c', 'pass']
+ROOT = Path(__file__).resolve().parent.parent
 
 
 class ImplementationRetryTests(support.RepositoryTestCase):
@@ -251,6 +252,75 @@ class SecretEnvTests(unittest.TestCase):
     def test_windows_names_are_removed_regardless_of_case(self):
         env = proc.command_env({'roblox_api_key': 'x'}, ['Roblox_Api_Key'])
         self.assertFalse(any(name.upper() == 'ROBLOX_API_KEY' for name in env))
+
+
+class PlaytestCallTests(unittest.TestCase):
+    """agents.playtest: linha de comando restrita, ambiente sem segredos e categorias da resposta."""
+
+    def setUp(self):
+        for patcher in (
+            patch.object(config, 'PLAYTEST_MCP_CONFIG', 'studio.json'),
+            patch.object(config, 'PLAYTEST_TOOLS', ('mcp__Roblox_Studio__start_stop_play',)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.task = dict(support.task('A'), playtest=['abrir o baú'])
+
+    def call(self, answer, returncode=0):
+        seen: dict = {}
+
+        def command(args, **kwargs):
+            seen.update(args=args, **kwargs)
+            if returncode:
+                raise RuntimeError(f'claude exited {returncode}: falhou')
+            return subprocess.CompletedProcess(args, 0, json.dumps({'result': answer}), '')
+
+        with patch.object(proc, 'run', side_effect=command):
+            try:
+                outcome: str | RuntimeError = agents.playtest(self.task, 'abc123')  # type: ignore[arg-type]
+            except RuntimeError as error:
+                outcome = error
+        return outcome, seen
+
+    def test_command_line_has_only_the_studio_server_and_the_allowed_tools(self):
+        outcome, seen = self.call(json.dumps({'verdict': 'APPROVED', 'summary': 'baú abriu'}))
+        self.assertIn('baú abriu', outcome)
+        args = seen['args']
+        self.assertIn('--strict-mcp-config', args)
+        self.assertEqual(Path(args[args.index('--mcp-config') + 1]), Path('studio.json').resolve())
+        self.assertEqual(args[args.index('--allowedTools') + 1], 'mcp__Roblox_Studio__start_stop_play')
+        self.assertEqual(args[args.index('--tools') + 1], '')
+        self.assertNotIn('--dangerously-skip-permissions', args)
+        self.assertEqual(seen['env_remove'], config.SECRET_ENV)
+        payload = json.loads(seen['input_data'].rsplit('\n', 1)[1])
+        self.assertEqual((payload['playtest'], payload['commit']), (['abrir o baú'], 'abc123'))
+        self.assertNotEqual(Path(seen['cwd']).resolve(), Path.cwd().resolve())
+
+    def test_environment_respects_secret_env(self):
+        with (
+            patch.dict(os.environ, {'ROBLOX_API_KEY': SECRET}),
+            patch.object(config, 'SECRET_ENV', ('ROBLOX_API_KEY',)),
+        ):
+            env = SecretEnvTests.captured_env(self, lambda: agents.playtest(self.task, 'c'))  # type: ignore[arg-type]
+        self.assertNotIn('ROBLOX_API_KEY', env)
+
+    def test_rejection_and_unreadable_answers_have_their_categories(self):
+        cases = {
+            json.dumps({'verdict': 'REJECTED', 'problems': ['moedas não subiram']}): 'playtest_rejected',
+            'joguei e deu certo': 'playtest_error',
+            json.dumps({'verdict': 'TALVEZ'}): 'playtest_rejected',
+        }
+        for answer, category in cases.items():
+            with self.subTest(answer=answer):
+                outcome, _ = self.call(answer)
+                self.assertIsInstance(outcome, RuntimeError)
+                self.assertEqual(errors.failure_category(outcome), category)
+        outcome, _ = self.call('', returncode=1)
+        self.assertEqual(errors.failure_category(outcome), 'playtest_error')
+
+    def test_guide_is_shipped_with_the_package(self):
+        self.assertIn('"playtester.md"', (ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
+        self.assertIn('Nunca altere o jogo', agents.PLAYTEST_PROMPT)
 
 
 class CommitMessageTests(unittest.TestCase):

@@ -51,6 +51,12 @@ REVIEW_PROMPT = (
     '"unverifiable": ["cada critério que test_command não comprova, e a verificação que faltou"], '
     '"inherited": ["cada problema que já existia na base"]}.\n'
 )
+# Guia do playtester: jogar só os passos pedidos, sem editar nada, e responder com um veredito.
+PLAYTESTER_GUIDE = Path(__file__).with_name('playtester.md').read_text(encoding='utf-8')
+PLAYTEST_PROMPT = (
+    PLAYTESTER_GUIDE + '\n## Pedido\n\nJogue os passos de `playtest` da tarefa do JSON abaixo, no commit `commit` '
+    'já sincronizado com o Studio, e responda só com o objeto JSON do veredito.\n'
+)
 VERDICTS = ('APPROVED', 'REJECTED')
 COMMIT_SUBJECT_LENGTH = 72
 # Latin-1 é um mapeamento reversível mesmo para um patch com codificações misturadas.
@@ -643,3 +649,62 @@ def _reviewer_errors() -> Iterator[None]:
     except (RuntimeError, ValueError) as error:
         tag(error, 'reviewer_error')
         raise
+
+
+def playtest_command() -> list[str]:
+    """Linha do `claude -p` do playtester: só o servidor MCP configurado e só as ferramentas de jogo."""
+    mcp_config = Path(config.PLAYTEST_MCP_CONFIG).expanduser().resolve()
+    return [
+        'claude',
+        '-p',
+        '--model',
+        config.PLAYTEST_MODEL,
+        '--output-format',
+        'json',
+        '--max-turns',
+        str(config.PLAYTEST_MAX_TURNS),
+        '--tools',
+        '',
+        '--mcp-config',
+        str(mcp_config),
+        '--strict-mcp-config',
+        '--allowedTools',
+        ','.join(config.PLAYTEST_TOOLS),
+    ]
+
+
+def playtest(task: Task, commit: str, stop: StopSignal | None = None) -> str:
+    """Pede ao playtester que jogue os passos da tarefa no Studio e devolve o parecer aprovado.
+
+    Uma reprovação vira um erro `playtest_rejected` com o parecer; uma resposta sem veredito
+    reconhecível, ou um erro do CLI, vira `playtest_error`. Na dúvida, nunca aprova.
+    """
+    payload = {
+        'task': {key: task[key] for key in ('id', 'description', 'acceptance') if key in task},
+        'playtest': list(task.get('playtest') or []),
+        'commit': commit,
+    }
+    prompt = _with_payload(PLAYTEST_PROMPT, payload)
+    # Fora do repositório, como o revisor: tudo o que ele precisa chega pelo pedido e pelo Studio.
+    with tempfile.TemporaryDirectory(prefix='contracanto-playtest-') as neutral:
+        try:
+            response = process.run(
+                playtest_command(),
+                cwd=neutral,
+                timeout=config.PLAYTEST_TIMEOUT,
+                input_data=prompt,
+                stop=stop,
+                env_remove=config.SECRET_ENV,
+            )
+            usage.record('playtester', usage.from_claude(response.stdout))
+            answer = parse_claude_output(response.stdout).strip()
+        except (RuntimeError, ValueError) as error:
+            tag(error, 'playtest_error')
+            raise
+    if _verdict_object(answer) is None:
+        message = 'Resposta do playtester sem veredito reconhecível:\n' + answer[-config.ERROR_TAIL :]
+        raise tag(RuntimeError(message), 'playtest_error')
+    verdict = parse_verdict(answer)
+    if not verdict.approved:
+        raise tag(RuntimeError('Playtest reprovado:\n' + verdict.text), 'playtest_rejected')
+    return verdict.text

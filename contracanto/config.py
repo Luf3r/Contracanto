@@ -189,6 +189,31 @@ SECRET_ENV = _strings('SECRET_ENV', ENV_NAME, 'nomes de variáveis de ambiente')
 REQUIRED_ENV = _strings('REQUIRED_ENV', ENV_NAME, 'nomes de variáveis de ambiente')
 REQUIRED_TOOLS = _strings('REQUIRED_TOOLS', what='nomes de executáveis')
 
+# Playtest no Studio depois dos testes de integração, pelo `claude -p` com só o servidor MCP do
+# Studio. Sem PLAYTEST_MCP_CONFIG (caminho de um JSON de configuração MCP), a fase não existe.
+PLAYTEST_MCP_CONFIG = _text('PLAYTEST_MCP_CONFIG', '')
+# Ferramentas que o playtester pode chamar: só as de jogar e observar, nunca as de editar.
+PLAYTEST_TOOL_PREFIX = 'mcp__Roblox_Studio__'
+DEFAULT_PLAYTEST_TOOLS = tuple(
+    PLAYTEST_TOOL_PREFIX + name
+    for name in (
+        'get_studio_state',
+        'start_stop_play',
+        'character_navigation',
+        'user_keyboard_input',
+        'user_mouse_input',
+        'get_console_output',
+        'screen_capture',
+    )
+)
+PLAYTEST_TOOLS = _strings('PLAYTEST_TOOLS', re.compile(r'mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+'), 'ferramentas MCP')
+PLAYTEST_TOOLS = PLAYTEST_TOOLS or DEFAULT_PLAYTEST_TOOLS
+PLAYTEST_MODEL = _text('PLAYTEST_MODEL', 'sonnet')
+PLAYTEST_TIMEOUT = _seconds('PLAYTEST_TIMEOUT', 900)
+PLAYTEST_MAX_TURNS = _count('PLAYTEST_MAX_TURNS', 30, range(1, 201))
+# Segundos de espera depois de integrar, para o `rojo serve` levar o commit ao Studio.
+PLAYTEST_SETTLE_SECONDS = _seconds_or_off('PLAYTEST_SETTLE_SECONDS', 5)
+
 # Preço por modelo para estimar o custo das chamadas (veja pricing.py); vazio deixa só os tokens.
 PRICES = pricing.load(os.environ.get(ENV_PREFIX + 'PRICES_JSON'), ENV_PREFIX + 'PRICES_JSON')
 # Como cada papel é cobrado: `api` cobra por token; `plan` sai do limite de uma assinatura, e o
@@ -226,6 +251,12 @@ TUNABLE = (
     'BINARY_ALLOW',
     'REQUIRED_ENV',
     'REQUIRED_TOOLS',
+    'PLAYTEST_MCP_CONFIG',
+    'PLAYTEST_TOOLS',
+    'PLAYTEST_MODEL',
+    'PLAYTEST_TIMEOUT',
+    'PLAYTEST_MAX_TURNS',
+    'PLAYTEST_SETTLE_SECONDS',
     'PRICES_JSON',
     'EXECUTOR_BILLING',
     'REVIEWER_BILLING',

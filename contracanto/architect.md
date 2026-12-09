@@ -30,6 +30,7 @@ Consequência: cada `description` precisa se sustentar sozinha, e cada critério
 - **Paralelize só com arquivos disjuntos.** Duas tarefas que tocam o mesmo arquivo (um `CHANGELOG.md`, um índice de docs, um registro central) vão em sequência, com `deps`. A outra opção é deixar esse arquivo para uma última tarefa.
 - **Dependência só quando é real:** a tarefa B usa código ou arquivo que a A cria. Como a B não vê o relatório da A, a descrição da B diz o que ela pode usar, por exemplo "use `logEvent(level, event, fields)` de `src/shared/logger.ts`".
 - **Binários e assets gerados ficam fora das tarefas.** Modelos 3D, texturas e outros assets são gerados e enviados pelo arquiteto ou pelo operador antes do plano. A tarefa que usa um asset recebe só o ID, e o manifesto de IDs (por exemplo `src/shared/AssetIds.lua`) entra em `files` dela.
+- **Playtest só quando jogar prova algo.** Com o playtest ligado pelo operador, uma tarefa pode trazer `playtest`: passos curtos e observáveis jogando, como "andar até o baú, apertar E e ver as moedas subirem". O playtester roda depois da integração, no Studio sincronizado com a raiz. Cada passo custa tokens e screenshots; deixe de fora o que o comando de testes já comprova.
 - **Prefira 2 a 5 tarefas por plano.** Um plano longo acumula risco: uma falha bloqueia todas as tarefas que dependem dela.
 
 ## Como escrever a descrição
@@ -103,6 +104,8 @@ A categoria de cada falha está em `task_failures` e em `details.<id>.failure`.
 | `review_rejected` | Leia os pareceres. Na segunda rejeição, replaneje a tarefa em vez de usar resume_run |
 | `integration_tests` | Confira se a falha é da tarefa ou da base (teste instável, cobertura no limite) antes de retomar |
 | `inherited_base` | Planeje primeiro uma tarefa que conserte a base |
+| `playtest_rejected` | O playtester jogou os passos de `playtest` e reprovou; a integração foi revertida. Leia o parecer em `details.<id>.review` e replaneje a tarefa ou os passos |
+| `playtest_error` | O playtester não respondeu com um veredito (Studio fechado, MCP do Studio fora do ar, saída que não se entende); a integração foi revertida. Confira o Studio com o operador e retome |
 | `integration_conflict` | Outra tarefa integrada mexeu nos mesmos arquivos. Ponha as duas em sequência e replaneje |
 | `timeout`, `stalled`, `executor_error`, `reviewer_error` | Uma retomada com resume_run costuma bastar; se repetir, divida a tarefa ou confira o ambiente |
 | `recovery` | Git ou processos ficaram em estado incerto. Não retome: siga `docs/recuperacao.md` com o operador |

@@ -142,7 +142,7 @@ def _money(usd: float) -> str:
     return f'US$ {usd:.2f}' if usd >= 1 else f'US$ {usd:.4f}'
 
 
-ROLE_NAMES = {'reviewer': 'revisor', 'executor': 'executor'}
+ROLE_NAMES = {'reviewer': 'revisor', 'executor': 'executor', 'playtester': 'playtester'}
 
 
 def _role_model(run: dict[str, Any], role: str) -> str | None:
@@ -170,7 +170,7 @@ def models_text(run: dict[str, Any]) -> str | None:
     """Os modelos de cada papel, revisor primeiro, ou None quando o status não diz nenhum."""
     parts = [
         f'{ROLE_NAMES[role]} {text}'
-        for role in ('reviewer', 'executor')
+        for role in ('reviewer', 'executor', 'playtester')
         if (text := _role_model(run, role)) is not None
     ]
     return ' · '.join(parts) or None
@@ -185,7 +185,7 @@ def cost_text(run: dict[str, Any]) -> str | None:
         f'API {_money(cost.get("api_usd") or 0)}',
         f'assinatura (equivalente) {_money(cost.get("plan_equivalent_usd") or 0)}',
     ]
-    for role in ('executor', 'reviewer'):
+    for role in ('executor', 'reviewer', 'playtester'):
         total = (run.get('usage') or {}).get(role)
         if isinstance(total, dict) and 'cost_usd' in total:
             parts.append(f'{ROLE_NAMES[role]} {_money(total["cost_usd"])}')

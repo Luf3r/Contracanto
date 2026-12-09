@@ -23,6 +23,8 @@ FailureCategory = Literal[
     'reviewer_error',  # o revisor terminou com erro ou com saída que não se entende
     'integration_conflict',  # conflito ao aplicar o commit na branch de destino
     'integration_tests',  # os testes falharam depois de integrar, e a integração foi revertida
+    'playtest_rejected',  # o playtester reprovou a tarefa jogando, e a integração foi revertida
+    'playtest_error',  # o playtester terminou com erro ou com resposta que não se entende; integração revertida
     'recovery',  # Git ou processos em estado incerto; exige recuperação manual
     'cancelled',  # encerramento pedido pelo operador
     'other',

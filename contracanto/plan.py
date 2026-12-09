@@ -20,6 +20,8 @@ class Task(TypedDict):
     deps: list[str]
     files: list[str]
     acceptance: list[str]
+    # Passos verificáveis jogando, para a fase opcional de playtest depois da integração.
+    playtest: NotRequired[list[str]]
 
 
 class Plan(TypedDict):
@@ -79,6 +81,10 @@ def _check_task(task: dict[str, Any], known_ids: set[str]) -> None:
             raise ValueError(f'{key} deve ser lista não vazia de strings')
     for name in task['files']:
         _check_scope_entry(name)
+    if 'playtest' in task:
+        steps = task['playtest']
+        if not isinstance(steps, list) or not steps or any(not isinstance(s, str) or not s.strip() for s in steps):
+            raise ValueError(f'playtest deve ser lista não vazia de strings em {task["id"]}')
 
 
 def _check_acyclic(tasks: list[Task]) -> None:
