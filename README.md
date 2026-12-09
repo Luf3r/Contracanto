@@ -68,6 +68,10 @@ Exemplo de `env` no `.mcp.json`, com o caminho do executável no lugar de `<cami
 "CONTRACANTO_AGENT_EFFORT": "high"
 ```
 
+## Jogos Roblox
+
+[docs/roblox.md](docs/roblox.md) traz a receita de um jogo com Rojo, testes na nuvem pela Luau Execution e Studio: layout, `.mcp.json` de exemplo, regra dos modelos 3D e o script de exemplo `examples/roblox/cloud_tests.py`.
+
 ## Teste sem MCP
 Copie `examples/plan.example.json`, edite com tasks reais e arquivos autorizados e faça o primeiro teste em um repositório descartável. Exemplo, a partir da raiz do repositório:
 
@@ -112,7 +116,7 @@ Os ajustes abaixo são feitos por variáveis de ambiente. No MCP, defina-as em `
 | Variável | Padrão | Efeito |
 | --- | --- | --- |
 | `CONTRACANTO_TEST_TIMEOUT` | 600 | Segundos para cada execução do comando de testes |
-| `CONTRACANTO_TEST_CONCURRENCY` | 0 | Comandos de testes rodando ao mesmo tempo na execução, somando a base, os worktrees e a integração (0 a 8; 0 é sem limite). Os demais esperam a vez numa fila; a espera não conta para `CONTRACANTO_TEST_TIMEOUT`, e um pedido de parada a interrompe. A preparação na raiz não entra na fila. Use `2` para testes pela Luau Execution do Roblox, que aceita duas execuções simultâneas por universo |
+| `CONTRACANTO_TEST_CONCURRENCY` | 0 | Comandos de testes rodando ao mesmo tempo na execução, somando a base, os worktrees e a integração (0 a 8; 0 é sem limite). Os demais esperam a vez numa fila; a espera não conta para `CONTRACANTO_TEST_TIMEOUT`, e um pedido de parada a interrompe. A preparação na raiz não entra na fila. Use `2` para testes pela Luau Execution do Roblox, cuja criação de tarefas aceita 5 pedidos por minuto (veja [docs/roblox.md](docs/roblox.md)) |
 | `CONTRACANTO_SETUP_TIMEOUT` | 600 | Segundos para o comando de preparação de cada worktree |
 | `CONTRACANTO_AGENT_TIMEOUT` | 1600 | Segundos para cada chamada ao `agy`; mínimo 160 |
 | `CONTRACANTO_AGENT_IDLE_TIMEOUT` | 600 | Segundos sem saída nova do `agy` nem alteração de arquivos no worktree até a chamada ser encerrada como parada (categoria `stalled`), contando como uma tentativa; `0` desliga |
@@ -265,7 +269,7 @@ O formato do estado, as garantias de cada etapa e o procedimento após encerrame
 
 ## Estrutura do código
 
-Instalado, o pacote oferece os comandos `contracanto` e `contracanto-mcp`. `examples/` traz um plano ilustrativo e o plano e a verificação do smoke. Toda a lógica fica no pacote `contracanto/`:
+Instalado, o pacote oferece os comandos `contracanto` e `contracanto-mcp`. `examples/` traz um plano ilustrativo, o plano e a verificação do smoke e, em `examples/roblox/`, o comando de testes na nuvem de um jogo Roblox. Toda a lógica fica no pacote `contracanto/`:
 
 | Módulo | Responsabilidade |
 | --- | --- |

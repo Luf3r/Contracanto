@@ -29,6 +29,7 @@ Consequência: cada `description` precisa se sustentar sozinha, e cada critério
 - **Mapeie o efeito em cadeia antes de fechar `files`.** Ao mudar uma assinatura, um tipo, um nome exportado, um schema ou um formato de log, procure todos os usos (código, testes, fixtures, helpers, documentação gerada) e ponha em `files` todos que precisam mudar. A outra opção é desenhar a mudança como compatível e dizer isso na descrição. Sem isso, o executor para (`executor_noop`) ou contorna a especificação para caber no escopo.
 - **Paralelize só com arquivos disjuntos.** Duas tarefas que tocam o mesmo arquivo (um `CHANGELOG.md`, um índice de docs, um registro central) vão em sequência, com `deps`. A outra opção é deixar esse arquivo para uma última tarefa.
 - **Dependência só quando é real:** a tarefa B usa código ou arquivo que a A cria. Como a B não vê o relatório da A, a descrição da B diz o que ela pode usar, por exemplo "use `logEvent(level, event, fields)` de `src/shared/logger.ts`".
+- **Binários e assets gerados ficam fora das tarefas.** Modelos 3D, texturas e outros assets são gerados e enviados pelo arquiteto ou pelo operador antes do plano. A tarefa que usa um asset recebe só o ID, e o manifesto de IDs (por exemplo `src/shared/AssetIds.lua`) entra em `files` dela.
 - **Prefira 2 a 5 tarefas por plano.** Um plano longo acumula risco: uma falha bloqueia todas as tarefas que dependem dela.
 
 ## Como escrever a descrição
