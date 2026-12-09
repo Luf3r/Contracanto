@@ -77,6 +77,34 @@ class ConfigLimitTests(unittest.TestCase):
         self.assertNotIn('COMMAND_TIMEOUT', config.TUNABLE)
 
 
+class NameListTests(unittest.TestCase):
+    """Listas JSON de nomes, como CONTRACANTO_SECRET_ENV."""
+
+    NAMES = ('SECRET_ENV',)
+
+    def read(self, **env):
+        names = ', '.join(f'list(c.{name})' for name in self.NAMES)
+        code = f'import json; from contracanto import config as c; print(json.dumps([{names}]))'
+        environment = {k: v for k, v in os.environ.items() if not k.startswith('CONTRACANTO_')}
+        environment.update(env, PYTHONPATH=str(ROOT))
+        return subprocess.run([sys.executable, '-c', code], env=environment, capture_output=True, text=True)
+
+    def test_defaults_are_empty(self):
+        self.assertEqual(json.loads(self.read().stdout), [[] for _ in self.NAMES])
+
+    def test_secret_env_accepts_variable_names(self):
+        result = self.read(CONTRACANTO_SECRET_ENV='["ROBLOX_API_KEY", "_outra", "ROBLOX_API_KEY"]')
+        self.assertEqual(json.loads(result.stdout)[0], ['ROBLOX_API_KEY', '_outra'])
+
+    def test_invalid_secret_env_stops_with_the_variable_name(self):
+        for value in ('ROBLOX_API_KEY', '"ROBLOX_API_KEY"', '[1]', '[""]', '["com espaço"]', '["A=B"]', '{}'):
+            with self.subTest(value=value):
+                result = self.read(CONTRACANTO_SECRET_ENV=value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('CONTRACANTO_SECRET_ENV', result.stderr)
+                self.assertIn('ConfigError', result.stderr)
+
+
 class PinnedCommandTests(unittest.TestCase):
     PLAN = json.dumps({'tasks': [support.task('A')]})
 

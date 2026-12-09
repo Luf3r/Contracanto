@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Hashable, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -337,6 +337,22 @@ def _communicate(
             continue
 
 
+def _env_key(name: str) -> str:
+    """Nome de variável como o sistema o compara: sem distinguir maiúsculas no Windows."""
+    return name.upper() if sys.platform == 'win32' else name
+
+
+def command_env(overrides: Mapping[str, str] | None = None, remove: Collection[str] | None = None) -> dict[str, str]:
+    """Ambiente de um comando: o do processo, com `overrides` aplicados e depois sem `remove`."""
+    env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    if overrides:
+        env.update(overrides)
+    if remove:
+        removed = {_env_key(name) for name in remove}
+        env = {name: value for name, value in env.items() if _env_key(name) not in removed}
+    return env
+
+
 def run(
     args: Sequence[str],
     *,
@@ -348,18 +364,18 @@ def run(
     output: Output = 'text',
     env_overrides: Mapping[str, str] | None = None,
     idle: IdleWatch | None = None,
+    env_remove: Collection[str] | None = None,
 ) -> subprocess.CompletedProcess:
     """Executa o comando e só retorna depois de encerrar todos os seus descendentes.
 
     Com `stop`, o comando é interrompido quando o operador pede o encerramento. Com `idle`,
     quando fica sem progresso; a saída padrão vai então para um arquivo temporário, para que
     o crescimento dela possa ser medido enquanto o comando roda (só com `output='text'`).
+    As variáveis de `env_remove` saem do ambiente do comando depois de aplicar `env_overrides`.
     """
     if idle is not None and output != 'text':
         raise ValueError('IdleWatch exige output text')
-    env = dict(os.environ, PYTHONIOENCODING='utf-8')
-    if env_overrides:
-        env.update(env_overrides)
+    env = command_env(env_overrides, env_remove)
     raw = output != 'text'
     # A contenção fecha antes da limpeza dos pipes do Popen: filhos sobreviventes
     # ainda podem segurar esses pipes se o encerramento explícito falhou.

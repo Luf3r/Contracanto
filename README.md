@@ -132,6 +132,7 @@ Os ajustes abaixo são feitos por variáveis de ambiente. No MCP, defina-as em `
 | `CONTRACANTO_REVIEWER_BILLING` | `plan` | O mesmo para o revisor (`claude -p`) |
 | `CONTRACANTO_TEST_COMMAND` | sem valor | Lista JSON de argumentos. Fixa o comando de testes: um comando diferente é recusado |
 | `CONTRACANTO_SETUP_COMMAND` | sem valor | Lista JSON de argumentos. Fixa o comando de preparação: um diferente é recusado e, sem nenhum informado, ele é usado; `[]` proíbe qualquer preparação |
+| `CONTRACANTO_SECRET_ENV` | `[]` | Lista JSON de nomes de variáveis de ambiente, como `["ROBLOX_API_KEY"]`, que saem do ambiente do executor (`agy` ou Codex), da consulta `agy models` e do revisor. O comando de testes, o de preparação e o worker continuam recebendo todas. Um nome inválido impede o servidor de iniciar. O filtro não substitui o sandbox do executor: um segredo gravado em arquivo dentro do repositório ou do perfil do usuário continua ao alcance dele |
 
 Sem as duas últimas variáveis, quem chama `submit_plan` escolhe os comandos, e no uso pelo MCP quem chama é o modelo. Para que só o operador decida o que roda com as permissões dele, defina as duas em `"env"` do servidor, por exemplo `"CONTRACANTO_TEST_COMMAND": "[\"py\",\"-m\",\"pytest\"]"` e `"CONTRACANTO_SETUP_COMMAND": "[]"`. A comparação é exata, argumento por argumento, e a recusa informa o comando esperado. A conferência vale também para a CLI executada com essas variáveis no ambiente.
 

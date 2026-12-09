@@ -232,6 +232,7 @@ def run_agy(prompt: str, wt: str | Path, stop: StopSignal | None = None) -> str:
         input_data=payload,
         stop=stop,
         idle=idle_watch(wt),
+        env_remove=config.SECRET_ENV,
     )
     if warning := result.stderr.strip():
         # O agy avisa pelo stderr, por exemplo quando ignora uma opção que a conta não permite.
@@ -323,6 +324,7 @@ def run_codex(prompt: str, wt: str | Path, stop: StopSignal | None = None) -> st
         stop=stop,
         check=False,
         idle=idle_watch(wt),
+        env_remove=config.SECRET_ENV,
     )
     if warning := result.stderr.strip():
         # Comandos recusados pelo sandbox e erros de ferramenta aparecem só no stderr.
@@ -361,7 +363,9 @@ def available_models() -> frozenset[str] | None:
     if _models is not None and time.monotonic() - _models[0] < MODELS_CACHE_SECONDS:
         return _models[1]
     try:
-        result = process.run(['agy', 'models'], timeout=config.MODELS_TIMEOUT, check=False)
+        result = process.run(
+            ['agy', 'models'], timeout=config.MODELS_TIMEOUT, check=False, env_remove=config.SECRET_ENV
+        )
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         return None
     if result.returncode:
@@ -610,6 +614,7 @@ def review(artifact: Artifact, test_command: Sequence[str], stop: StopSignal | N
             timeout=config.REVIEW_TIMEOUT,
             input_data=prompt,
             stop=stop,
+            env_remove=config.SECRET_ENV,
         )
         usage.record('reviewer', usage.from_claude(response.stdout))
         verdict = parse_verdict(parse_claude_output(response.stdout))

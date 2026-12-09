@@ -2,14 +2,16 @@
 
 import json
 import os
+import subprocess
 import sys
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import support
 
-from contracanto import agents, config, runner, server
+from contracanto import agents, config, gitops, runner, server
 from contracanto import process as proc
 from contracanto import state as st
 
@@ -173,6 +175,82 @@ class CommandPreflightTests(support.RepositoryTestCase):
             self.assertEqual(Path(resolved[0]).resolve(), script.resolve())
             self.assertEqual(resolved[1:], ['ci'])
             self.assertEqual(proc.run(resolved, cwd=directory).returncode, 0)
+
+
+SECRET = 'valor-secreto-que-nunca-sai'
+
+
+class SecretEnvTests(unittest.TestCase):
+    """CONTRACANTO_SECRET_ENV tira as variáveis do ambiente dos agentes, e só deles."""
+
+    def setUp(self):
+        for patcher in (
+            patch.dict(os.environ, {'ROBLOX_API_KEY': SECRET, 'OUTRA': 'fica'}),
+            patch.object(config, 'SECRET_ENV', ('ROBLOX_API_KEY',)),
+            patch.object(agents, '_models', None),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def captured_env(self, call):
+        """Ambiente que `call` passaria ao Popen; o Popen simulado recusa o comando em seguida."""
+        seen = []
+
+        def popen(args, **kwargs):
+            seen.append(kwargs['env'])
+            raise FileNotFoundError(args[0])
+
+        with patch.object(proc.subprocess, 'Popen', side_effect=popen):
+            try:
+                call()
+            except (OSError, RuntimeError):
+                pass
+        self.assertEqual(len(seen), 1)
+        return seen[0]
+
+    def assert_removed(self, env):
+        self.assertNotIn('ROBLOX_API_KEY', env)
+        self.assertNotIn(SECRET, env.values())
+        self.assertEqual(env['OUTRA'], 'fica')
+
+    def test_executors_and_model_listing_do_not_receive_the_secret(self):
+        with support.temp_dir() as directory, patch.object(config, 'AGENT_IDLE_TIMEOUT', 0):
+            self.assert_removed(self.captured_env(lambda: agents.run_agy('pedido', directory)))
+            self.assert_removed(self.captured_env(lambda: agents.run_codex('pedido', directory)))
+        with patch.object(config, 'AGENT_MODEL', 'modelo'), patch.object(config, 'EXECUTOR', 'agy'):
+            self.assert_removed(self.captured_env(agents.check_model))
+
+    def test_reviewer_does_not_receive_the_secret(self):
+        artifact = agents.Artifact(task=support.task('A'), worktree='wt', report='feito', commit='c')
+        passed = subprocess.CompletedProcess([], 0, 'ok', '')
+
+        def git(*args, output='text', **kwargs):
+            return subprocess.CompletedProcess(args, 0, b'diff' if output == 'binary' else 'resumo', '')
+
+        with (
+            patch.object(gitops, 'head', return_value='c'),
+            patch.object(gitops, 'run_tests', return_value=passed),
+            patch.object(gitops, 'git', side_effect=git),
+        ):
+            self.assert_removed(self.captured_env(lambda: agents.review(artifact, ['testes'])))
+
+    def test_test_and_setup_commands_keep_the_full_environment(self):
+        with patch.object(gitops, 'check_revision', return_value='refs/heads/main'):
+            env = self.captured_env(lambda: gitops.run_tests(['testes'], 'wt', 'c'))
+        self.assertEqual(env['ROBLOX_API_KEY'], SECRET)
+        ctx = types.SimpleNamespace(setup=['preparar'], stop=None)
+        env = self.captured_env(lambda: agents.prepare_worktree(ctx, Path('wt'), 'c', 'refs/heads/b'))  # type: ignore[arg-type]
+        self.assertEqual(env['ROBLOX_API_KEY'], SECRET)
+
+    def test_removal_comes_after_the_overrides(self):
+        env = proc.command_env({'ROBLOX_API_KEY': 'outro', 'NOVA': '1'}, ['ROBLOX_API_KEY'])
+        self.assertNotIn('ROBLOX_API_KEY', env)
+        self.assertEqual(env['NOVA'], '1')
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Só o Windows ignora maiúsculas nos nomes')
+    def test_windows_names_are_removed_regardless_of_case(self):
+        env = proc.command_env({'roblox_api_key': 'x'}, ['Roblox_Api_Key'])
+        self.assertFalse(any(name.upper() == 'ROBLOX_API_KEY' for name in env))
 
 
 class CommitMessageTests(unittest.TestCase):
